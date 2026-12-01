@@ -4,6 +4,7 @@
 #include <SDL2/SDL.h>
 #include "ui/gfx.h"
 #include "ui/atlas.h"
+#include "ui/img.h"
 #include "core/i18n.h"
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -40,6 +41,7 @@ static const char *const SUBFILE[TEXT_SUBFONTS] = { "roboto", "opensans", "notos
 static char assetBase[1024]; static pthread_mutex_t subMu = PTHREAD_MUTEX_INITIALIZER;
 int text_sub_weight(int weight, int latin, int arabic) { if (latin < 0 || latin > 10) latin = 0; if (arabic < 0 || arabic > 10) arabic = 0; return (weight & 0xfff) | latin << 12 | arabic << 17; }
 enum { FID_NONE = -1, FID_TAG = -2 };                  /* a run's font: no font has it (dropped); a flag drawn as a tag */
+static unsigned char flagHas[26][26]; /* assets/flags/XX.png there (read once at start, before the text thread): #114 */
 /* bitmap: 1 = colour PNG glyphs only (drawn as a mask), -1 = FreeType could not open it; ftpx: the FT size of a fallback face */
 typedef struct { int fam, weight; FT_Face face; hb_font_t *hb; int px, ftpx, bitmap; } Font;
 #define MAX_FONTS 40
@@ -213,6 +215,9 @@ int text_init(const char *assetDir, float surfaceScale) {
   if (FT_Init_FreeType(&ft)) return 0;
   sscale = surfaceScale;
   snprintf(assetBase, sizeof assetBase, "%s", assetDir);
+  { snprintf(p, sizeof p, "%s/flags", assetDir); DIR *fd = opendir(p); struct dirent *fe; int nf = 0; /* #114: which flags this build carries (none: the tags, as before) */
+    if (fd) { while ((fe = readdir(fd))) { const char *nm = fe->d_name; if (nm[0] >= 'A' && nm[0] <= 'Z' && nm[1] >= 'A' && nm[1] <= 'Z' && !strcmp(nm + 2, ".png")) { flagHas[nm[0] - 'A'][nm[1] - 'A'] = 1; nf++; } } closedir(fd); }
+    fprintf(stderr, "[text] %d flag pictures\n", nf); }
   snprintf(p, sizeof p, "%s/fonts/InterVariable.ttf", assetDir); fontLen[0] = read_file(p, &fontData[0]);
   snprintf(p, sizeof p, "%s/fonts/Cairo.ttf", assetDir); fontLen[FAM_ARABIC] = read_file(p, &fontData[FAM_ARABIC]); /* the Arabic face: Cairo, read better on a TV than Noto Sans Arabic */
   snprintf(p, sizeof p, "%s/fonts/NotoSansArabic.ttf", assetDir); fontLen[FAM_ARABIC_FULL] = read_file(p, &fontData[FAM_ARABIC_FULL]); /* (what Cairo lacks: presentation forms some old subtitle files carry, Kurdish, Pashto, Sindhi letters) */
@@ -334,7 +339,8 @@ static int pick_font(const uint32_t *c, int i, int j) {
    placed in visual order. Characters no font has are dropped, never drawn as boxes. */
 typedef struct { Font *font; unsigned gid; float x, y; short gpx; unsigned char bold; } Glyph;   /* x,y: surface px, pen position; gpx: its own size (0 = the line's) */
 typedef struct { float x, y, w, h; } Box;   /* a flag's tag outline: x from the line start, y from the baseline (surface px) */
-typedef struct { Glyph *g; int n, cap; float width; int cutAt; Box *box; int nbox; } Shaped;
+typedef struct { char cc[3]; float x, y, s; } FlagAt; /* a flag drawn as its picture: its place (surface px; y from the baseline) */
+typedef struct { Glyph *g; int n, cap; float width; int cutAt; Box *box; int nbox; FlagAt fl[SB_LINE_FLAGS]; int nfl; } Shaped;
 static void glyph_push(Shaped *s, Font *f, unsigned gid, float x, float y, int bold) {
   if (s->n == s->cap) { s->cap = s->cap ? s->cap * 2 : 64; s->g = realloc(s->g, s->cap * sizeof *s->g); }
   Glyph *g = &s->g[s->n++]; g->font = f; g->gid = gid; g->x = x; g->y = y; g->gpx = 0; g->bold = (unsigned char)bold;
@@ -367,6 +373,10 @@ static float shape_run(Shaped *out, Font *f, const uint32_t *cps, int a, int b, 
    emoji fonts this TV has show flags as boxes or not at all, and a monochrome flag says nothing */
 static float shape_tag(Shaped *out, const uint32_t *cps, int a, int b, int px, float tracking, float pen) {
   uint32_t l[2]; int k = 0; for (int i = a; i < b && k < 2; i++) l[k++] = 'A' + (cps[i] - 0x1F1E6);
+  if (k == 2 && l[0] >= 'A' && l[0] <= 'Z' && l[1] >= 'A' && l[1] <= 'Z' && flagHas[l[0] - 'A'][l[1] - 'A'] && out->nfl < SB_LINE_FLAGS) { /* #114: the country's flag itself, as the official app shows it */
+    float s = px * 1.0f, gap = px * 0.1f, mid = -px * 0.36f; /* (a square picture, the flag ~0.7 of it tall: as tall as the tag was, centred on the capitals) */
+    FlagAt *f = &out->fl[out->nfl++]; f->cc[0] = (char)l[0]; f->cc[1] = (char)l[1]; f->cc[2] = 0; f->x = pen + gap; f->y = mid - s / 2; f->s = s;
+    return s + 2 * gap + tracking; }
   Font *f = font_get(FAM_LATIN, 600); if (!f) f = font_get(FAM_LATIN, 400); if (!f) return 0;
   int tpx = (int)(px * 0.56f + 0.5f); if (tpx < 6) tpx = 6;
   float gap = px * 0.1f, pad = px * 0.17f, capH = tpx * 0.727f, h = capH + px * 0.3f, mid = -px * 0.36f; /* centred on the capitals of the text */
@@ -567,6 +577,8 @@ static void upload_line(unsigned char *bmp, int w, int hgt, int asc, int top, Sb
   else { slot->page = -1; out->tex = gfx_tex_create(bmp, w, hgt, 1, 1); out->u0 = out->v0 = 0; out->u1 = out->v1 = 1; }
   out->w = w; out->h = hgt; out->baseline = asc; out->top = (float)top;
 }
+static void flags_to_line(const FlagAt *fl, int n, SbLine *out) { /* surface px into the line's layout units */
+  out->nflag = n < SB_LINE_FLAGS ? n : SB_LINE_FLAGS; for (int i = 0; i < out->nflag; i++) { memcpy(out->flagCc[i], fl[i].cc, 3); out->flagX[i] = fl[i].x / sscale; out->flagY[i] = fl[i].y / sscale; out->flagS[i] = fl[i].s / sscale; } }
 static int rasterise(Shaped *s, int px, SbLine *out, AtlasSlot *slot) { int w, h, asc, top; unsigned char *bmp = raster_bitmap(s, px, &w, &h, &asc, &top); upload_line(bmp, w, h, asc, top, out, slot); free(bmp); return 1; }
 
 /* cut with an ellipsis so the shaped width fits maxW (surface px); returns the new cps count */
@@ -581,7 +593,7 @@ static int fit_ellipsis(uint32_t *cps, int n, int px, int weight, float tracking
   while (best > 0 && cluster_cont(cps, best)) best--; /* never inside a cluster (half a flag, a broken ZWJ sequence) */
   /* don't cut right after a space */
   while (best > 0 && cps[best - 1] == ' ') best--;
-  cps[best] = ell; s->n = 0; s->nbox = 0; shape_line(s, cps, best + 1, px, weight, tracking);
+  cps[best] = ell; s->n = 0; s->nbox = 0; s->nfl = 0; shape_line(s, cps, best + 1, px, weight, tracking);
   return best + 1;
 }
 
@@ -592,7 +604,7 @@ static int fit_ellipsis(uint32_t *cps, int n, int px, int weight, float tracking
 #define TEXT_SYNC_MS 2.5
 #define TQ 256
 typedef struct { char *key; unsigned hash; char *utf8; int px, weight, rtl; float tracking, maxW; } TReq;
-typedef struct { char *key; unsigned hash; unsigned char *bmp; int w, h, asc, top, cut; float width; } TRes;
+typedef struct { char *key; unsigned hash; unsigned char *bmp; int w, h, asc, top, cut; float width; FlagAt fl[SB_LINE_FLAGS]; int nfl; } TRes;
 static TReq tq[TQ]; static int tqh, tqn; static TRes tr[TQ]; static int trn;
 static pthread_mutex_t tmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t tcv = PTHREAD_COND_INITIALIZER;
 static struct { char *key; unsigned hash; } pend[TQ]; static int npend;   /* asked of the thread, not back yet (drawing thread only) */
@@ -607,7 +619,7 @@ static void *text_worker(void *a) { plat_thread_background(4); (void)a;
     int n; uint32_t *cps = to_cps(q.utf8, &n, 1); int spx = (int)(q.px * sscale + 0.5f); float str = q.tracking * sscale;
     Shaped sh = { 0 }; shape_line(&sh, cps, n, spx, q.weight, str); int cut = 0;
     if (q.maxW > 0 && sh.width > q.maxW * sscale) { fit_ellipsis(cps, n, spx, q.weight, str, q.maxW * sscale, &sh); cut = 1; }
-    TRes r; memset(&r, 0, sizeof r); r.key = q.key; r.hash = q.hash; r.cut = cut; r.width = sh.width; r.bmp = raster_bitmap(&sh, spx, &r.w, &r.h, &r.asc, &r.top);
+    TRes r; memset(&r, 0, sizeof r); r.key = q.key; r.hash = q.hash; r.cut = cut; r.width = sh.width; r.bmp = raster_bitmap(&sh, spx, &r.w, &r.h, &r.asc, &r.top); memcpy(r.fl, sh.fl, sizeof r.fl); r.nfl = sh.nfl;
     shaped_free(&sh); free(cps); free(q.utf8);
     pthread_mutex_lock(&tmu); if (trn < TQ) tr[trn++] = r; else { free(r.key); free(r.bmp); } pthread_mutex_unlock(&tmu);
   }
@@ -626,7 +638,7 @@ static void text_take(void) { /* the thread's finished lines into the cache (upl
   for (int i = 0; i < n; i++) { TRes *r = &got[i]; pend_del(r->key, r->hash); int slot;
     if (!cache_find(r->key, r->hash, &slot) && !(cacheCount >= CACHE_N - 8 || slot < 0 ? (cache_evict(), cache_find(r->key, r->hash, &slot), slot < 0) : 0)) {
       SbLine line = { 0 }; AtlasSlot aslot; upload_line(r->bmp, r->w, r->h, r->asc, r->top, &line, &aslot);
-      line.width = r->width / sscale; line.w = (int)ceilf(line.w / sscale); line.h = (int)ceilf(line.h / sscale); line.baseline = (int)(line.baseline / sscale + 0.5f); line.top /= sscale; line.ellipsis = r->cut;
+      line.width = r->width / sscale; line.w = (int)ceilf(line.w / sscale); line.h = (int)ceilf(line.h / sscale); line.baseline = (int)(line.baseline / sscale + 0.5f); line.top /= sscale; line.ellipsis = r->cut; flags_to_line(r->fl, r->nfl, &line);
       Entry *e = &cache[slot]; e->key = r->key; r->key = NULL; e->hash = r->hash; e->line = line; e->lastUse = frameNo; e->used = 1; e->slot = aslot; cacheCount++; statRaster++; }
     free(r->key); free(r->bmp); }
 }
@@ -658,7 +670,7 @@ static const SbLine *text_line_(const char *utf8, int px, int weight, float trac
   Shaped s = { 0 }; shape_line(&s, cps, n, spx, weight, str); statShape++; statRaster++;
   int cut = 0;
   if (maxW > 0 && s.width > maxW * sscale) { fit_ellipsis(cps, n, spx, weight, str, maxW * sscale, &s); cut = 1; }
-  SbLine line = { 0 }; AtlasSlot aslot; rasterise(&s, spx, &line, &aslot);
+  SbLine line = { 0 }; AtlasSlot aslot; rasterise(&s, spx, &line, &aslot); flags_to_line(s.fl, s.nfl, &line);
   line.width = s.width / sscale; line.w = (int)ceilf(line.w / sscale); line.h = (int)ceilf(line.h / sscale); line.baseline = (int)(line.baseline / sscale + 0.5f); line.top /= sscale; line.ellipsis = cut;
   shaped_free(&s); free(cps);
   e = &cache[slot]; e->key = strdup(keybuf); e->hash = h; e->line = line; e->lastUse = frameNo; e->used = 1; e->slot = aslot; cacheCount++;
@@ -682,6 +694,18 @@ float text_width(const char *utf8, int px, int weight, float tracking) {
 /* a line drawn from x (left-aligned) inside a room [x0, x0 + room) whose ends fade where fl / fr say (strip.h): where it
    ramps it is drawn in thin slices, each at its own strength, elsewhere in one piece, so the words themselves fade
    into the edge (never a whole word dimmed, never a hard cut) */
+/* a line's flags (#114), over the places its texture left for them: X the texture's left, Y its top. Mirrored, the
+   texture keeps its words the right way round where the mirror puts it, so a flag goes where its place lands */
+static int flagsOn = 1;
+void text_flags_on(int on) { flagsOn = on; }
+static void draw_flags(const SbLine *l, float X, float Y, uint32_t color, float x0, float room, int fl, int fr) {
+  if (!flagsOn) return;
+  for (int i = 0; i < l->nflag; i++) { float s = l->flagS[i], asp = 0; int d = (int)(s * sscale + 0.5f); d = d <= 24 ? 24 : d <= 36 ? 36 : d <= 48 ? 48 : 72; /* (decoded near the size drawn: no shimmer on stripes in a list) */
+    char u[1200]; snprintf(u, sizeof u, "file://%s/flags/%s.png", assetBase, l->flagCc[i]);
+    GLuint t = img_get_shaped(u, d, d, 0, 1); (void)asp; if (!t) continue; /* (one per size: a picture asked by its address alone keeps its first size) */
+    float fx = gfx_mirrored() ? X + l->w - 2.0f / sscale - l->flagX[i] - s : X + 2.0f / sscale + l->flagX[i], fy = Y + l->baseline + l->flagY[i];
+    unsigned a = color >> 24; if (fl || fr) a = (unsigned)(a * strip_fade_at(X + 2.0f / sscale + l->flagX[i] + s / 2, x0, room, fl, fr) + 0.5f); if (!a) continue;
+    gfx_image(t, fx, fy, s, s, 0, (a << 24) | 0xffffffu, 0, 0, 1, 1); } }
 float text_draw_hfade(const char *utf8, float x, float y, int px, int weight, uint32_t color, float tracking, float maxW, float x0, float room, int fl, int fr) {
   if (!utf8 || !*utf8) return 0; const SbLine *l = text_line(utf8, px, weight, tracking, maxW); if (!l) return 0;
   float bx = x - 2.0f / sscale, W = (float)l->w, H = (float)l->h; if (W <= 0 || !l->tex) return l->width;
@@ -694,6 +718,7 @@ float text_draw_hfade(const char *utf8, float x, float y, int px, int weight, ui
     float k = ramp ? strip_fade_at(mid, x0, room, fl, fr) : 1; unsigned na = (unsigned)(ca * k + 0.5f);
     if (na > 0) gfx_alpha_tex_uv(l->tex, a, y, b - a, H, (color & 0x00ffffffu) | (na << 24), l->u0 + (l->u1 - l->u0) * (a - bx) / W, l->v0, l->u0 + (l->u1 - l->u0) * (b - bx) / W, l->v1);
     a = b; }
+  if (l->nflag) draw_flags(l, bx, y, color, x0, room, fl, fr);
   return l->width;
 }
 float text_draw(const char *utf8, float x, float y, int px, int weight, uint32_t color, float tracking, float maxW, int align) {
@@ -704,6 +729,7 @@ float text_draw(const char *utf8, float x, float y, int px, int weight, uint32_t
   float dx = align == ALIGN_CENTER ? -l->width / 2 : align == ALIGN_RIGHT ? -l->width : 0;
   /* the bitmap is 2 px wider on the left (glyph overhang) */
   gfx_alpha_tex_uv(l->tex, x + dx - 2.0f / sscale, y - l->top, (float)l->w, (float)l->h, color, l->u0, l->v0, l->u1, l->v1);
+  if (l->nflag) draw_flags(l, x + dx - 2.0f / sscale, y - l->top, color, 0, 0, 0, 0);
   return l->width;
 }
 
@@ -810,6 +836,18 @@ static uint32_t upper_cp(uint32_t c, int turkish) {
   if (c >= 0x430 && c <= 0x44F) return c - 0x20;
   if (c >= 0x450 && c <= 0x45F) return c - 0x50;
   if (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) return c - 0x20;
+  if (c == 0x3C2) return 0x3A3;
+  switch (c) { /* Greek capitals take no tonos: ά έ ή ί ό ύ ώ → Α Ε Η Ι Ο Υ Ω; ΐ ΰ ϊ ϋ keep only the dialytika */
+    case 0x3AC: case 0x386: return 0x391;
+    case 0x3AD: case 0x388: return 0x395;
+    case 0x3AE: case 0x389: return 0x397;
+    case 0x3AF: case 0x38A: return 0x399;
+    case 0x3CC: case 0x38C: return 0x39F;
+    case 0x3CD: case 0x38E: return 0x3A5;
+    case 0x3CE: case 0x38F: return 0x3A9;
+    case 0x390: case 0x3CA: return 0x3AA;
+    case 0x3B0: case 0x3CB: return 0x3AB;
+  }
   return c;
 }
 void text_upper(char *s, size_t cap) {

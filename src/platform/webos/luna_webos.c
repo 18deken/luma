@@ -140,13 +140,18 @@ char *plat_luna_call(const char *uri, const char *payload, int timeoutMs) {
   if (o && (!r || !refused(o))) { free(r); r = o; } else free(o); /* the better of the two answers */
   pthread_mutex_unlock(&callMu); return r;
 }
-int plat_luna_send(const char *uri, const char *payload) {
-  if (helpers()) { HCtx *h = calloc(1, sizeof *h); if (h) { h->cb = h_drop; h->pub = 1; if (!hCall(uri, payload, h)) return 1; free(h); } }
+static int own_send(const char *uri, const char *payload) { /* on the app's own bus */
   pthread_mutex_lock(&callMu);
   int ok = 0;
   if (setup()) { LSErr e; memset(&e, 0, sizeof e); if (lsErrInit) lsErrInit(&e); unsigned long tok = 0;
     ok = lsCallOne(bus, uri, payload, on_drop, NULL, &tok, &e); if (!ok) fprintf(stderr, "[luna] %s failed: %s\n", uri, e.message ? e.message : "?"); err_reset(&e); }
   pthread_mutex_unlock(&callMu); return ok;
+}
+static int helper_send(const char *uri, const char *payload) { /* through the helper library; 1 sent */
+  HCtx *h = calloc(1, sizeof *h); if (!h) return 0; h->cb = h_drop; h->pub = 1; if (!hCall(uri, payload, h)) return 1; free(h); return 0; }
+int plat_luna_send(const char *uri, const char *payload) {
+  if (helpers() && helper_send(uri, payload)) return 1;
+  return own_send(uri, payload);
 }
 
 /* calls that answer more than once (the Homebrew Channel's install with its progress, the screen saver's
@@ -185,10 +190,11 @@ unsigned long plat_luna_subscribe(const char *uri, const char *payload, PlatLuna
 }
 
 /* ---- the screen saver's handle ----
-   The power service takes the screen-saver request only from a name its role lets call it, and the helper library
-   acknowledges that subscription but never passes the requests on: a handle registered under the app id, made the
-   first time it is needed, on a context of its own, and used for that request and its answer only (every call
-   above keeps its own handle and order). Where the app id is refused, both go the way they always went. */
+   The power service takes the screen-saver request only from a name its role lets call it: a handle registered under
+   the app id, made the first time it is needed, on a context of its own, and used for that request and its answer
+   only (every call above keeps its own handle and order). Where the app id is refused (the TV's SDL holds it on many
+   sets), both go through the helper library, which passes the requests on (#90, seen on the bus of a webOS 4.5 set);
+   the answer must leave by the connection that subscribed, so subscription and answer always take the same way. */
 static LSHandle *appBus; static void *appCtx; static int appTried;
 static int app_bus(void) { /* under callMu */
   if (appTried) return appBus != NULL; appTried = 1;
@@ -200,9 +206,10 @@ static int app_bus(void) { /* under callMu */
   if (!lsAttach(h, lp, &e)) { fprintf(stderr, "[luna] screen saver handle: attach failed: %s\n", e.message ? e.message : "?"); err_reset(&e); return 0; }
   err_reset(&e); appBus = h; appCtx = c; fprintf(stderr, "[luna] screen saver handle registered as %s\n", app); return 1;
 }
+static int appSub = -1; /* the slot of the subscription plat_luna_subscribe_app made without the app's handle: its answers follow it */
 unsigned long plat_luna_subscribe_app(const char *uri, const char *payload, PlatLunaCb cb, void *ud) {
   pthread_mutex_lock(&callMu); int own = app_bus(); pthread_mutex_unlock(&callMu);
-  if (!own) return plat_luna_subscribe(uri, payload, cb, ud);
+  if (!own) { unsigned long t = plat_luna_subscribe(uri, payload, cb, ud); if (t) for (int i = 0; i < SUBS; i++) if (subs[i].on && subs[i].tok == t) appSub = i; return t; }
   int i = 0; while (i < SUBS && subs[i].on) i++; if (i == SUBS) return 0;
   subs[i].cb = cb; subs[i].ud = ud; subs[i].gen++;
   pthread_mutex_lock(&callMu);
@@ -213,7 +220,9 @@ unsigned long plat_luna_subscribe_app(const char *uri, const char *payload, Plat
 }
 int plat_luna_send_app(const char *uri, const char *payload) {
   pthread_mutex_lock(&callMu); int own = app_bus(); pthread_mutex_unlock(&callMu);
-  if (!own) return plat_luna_send(uri, payload);
+  if (!own) { /* the answer leaves by the connection that subscribed (the power service takes it from no other), even after the helper missed a call */
+    if (appSub >= 0 && subs[appSub].on) { if (subs[appSub].viaHelper) { if (hCall && helper_send(uri, payload)) return 1; fprintf(stderr, "[luna] %s: not sent through the helper\n", uri); return 0; } return own_send(uri, payload); }
+    return plat_luna_send(uri, payload); }
   pthread_mutex_lock(&callMu);
   LSErr e; memset(&e, 0, sizeof e); if (lsErrInit) lsErrInit(&e); unsigned long tok = 0;
   int ok = lsCallOne(appBus, uri, payload, on_drop, NULL, &tok, &e); if (!ok) fprintf(stderr, "[luna] %s failed: %s\n", uri, e.message ? e.message : "?"); err_reset(&e);

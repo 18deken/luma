@@ -226,14 +226,15 @@ static void card_art(const char *src, float x, float y, float w, float h, float 
   if (ph_picture(tex, x, y, w, h, r, WHITE_A(255))) *shown = 1; /* corners are in the picture: the plain program */
 }
 void card_prep(CardPrep *cp, const Item *it, int wide, const char *artOverride) {
-  cp->lg = i18n_gen(); cp->lbl[0] = cp->left[0] = 0; cp->leftW = 0;
+  cp->lg = i18n_gen(); cp->lbl[0] = cp->left[0] = 0; cp->leftW = 0; cp->cat = 0;
   if (artOverride) { Item *tmp = malloc(sizeof *tmp); if (tmp) { *tmp = *it; snprintf(tmp->poster, sizeof tmp->poster, "%s", artOverride); sb_poster_of(tmp, cp->art, sizeof cp->art); free(tmp); } else cp->art[0] = 0;
     snprintf(cp->pre, sizeof cp->pre, "%s", artOverride); } /* the card shows the address as a poster; the fetch ahead asks for it as given */
   else { if (wide) sb_bg_small(it, cp->art, sizeof cp->art); else sb_poster_of(it, cp->art, sizeof cp->art); snprintf(cp->pre, sizeof cp->pre, "%s", cp->art); }
   if (!wide) return;
   const char *c = strrchr(it->videoId, ':'); int ep = 0, se = 0;
+  int anime = (!strncmp(it->videoId, "kitsu:", 6) || !strncmp(it->videoId, "mal:", 4) || !strncmp(it->videoId, "anilist:", 8)) && c && c > strchr(it->videoId, ':'); /* (an anime id, "kitsu:43806:7": no season, its last number the episode, as the title page reads it. From taljeri's #122) */
   if (c) { ep = atoi(c + 1); const char *p = c - 1; while (p > it->videoId && *p != ':') p--; if (*p == ':') se = atoi(p + 1); }
-  if (c && se >= 0) snprintf(cp->lbl, sizeof cp->lbl, "%s  S%d E%d", it->name, se, ep); else snprintf(cp->lbl, sizeof cp->lbl, "%s", it->name);
+  if (c && anime && ep > 0) snprintf(cp->lbl, sizeof cp->lbl, "%s  E%d", it->name, ep); else if (c && !anime && se >= 0) snprintf(cp->lbl, sizeof cp->lbl, "%s  S%d E%d", it->name, se, ep); else snprintf(cp->lbl, sizeof cp->lbl, "%s", it->name);
   if (it->left > 0) { if (it->left < 1) snprintf(cp->left, sizeof cp->left, "%s", T("Less than a minute left")); else { char r[32]; sb_fmt_runtime((int)(it->left + 0.5f) < 1 ? 1 : (int)(it->left + 0.5f), r, sizeof r); snprintf(cp->left, sizeof cp->left, "%s", T1("{t} left", "t", r)); }
     cp->leftW = text_width(cp->left, 22, 700, 0.2f) + 26; }
   else if (it->cw && it->newEp) { char nn[12]; snprintf(nn, sizeof nn, "%d", it->newEp); snprintf(cp->left, sizeof cp->left, "%s", it->newEp > 1 ? T1("{n} new episodes", "n", nn) : T("New episode")); cp->leftW = text_width(cp->left, 22, 700, 0.2f) + 26; }
@@ -284,22 +285,12 @@ void card_standin(const Item *it, float x, float y, float w, float h, float r, i
   text_draw_wrapped(nm, app_rtl() ? x + w - px : x + px, y + h - px - foot - nl * lh, w - 2 * px, 4, fs, 800, WHITE_A(245), -0.3f, ALIGN_START, lh);
   gfx_ring(x, y, w, h, r, 1, WHITE_A(22));
 }
-/* the Live now band's last card: All channels, a quiet glass tile with the live mark and its words */
-static void allch_tile(float x, float y, float w, float h) { livewall_card(x, y, w, h, CARD_R, 0); }
-static int card_body(const Item *it, const CardPrep *cp, float x, float y, float w, float h, int wide, int label, int loadArt) {
-  int shown; CardPrep own;
-  if (!strcmp(it->id, LIVE_ALL_ID)) { allch_tile(x, y, w, h); return 1; }
-  if (!cp) { card_prep(&own, it, wide, NULL); cp = &own; } /* a card without its own: resolved here, as before */
-  card_art(cp->art, x, y, w, h, CARD_R, wide, loadArt, &shown);
-  gfx_clip_push(x, y, w, h);
-  if (shown < 0) { gfx_clip_pop(); card_standin(it, x, y, w, h, CARD_R, wide, 0); gfx_clip_push(x, y, w, h); } /* the art failed: its stand-in, never an empty card */
-  if (label && !wide) { float lh = text_line_height(25), gh = 34 + lh + 13; gfx_rrect_v(x, y + h - gh, w, gh, 0, BLACK_A(0), BLACK_A(235)); text_draw(it->name, app_rtl() ? x + w - 15 : x + 15, y + h - 13 - lh, 25, 600, WHITE_A(255), 0, w - 30, ALIGN_START); }
-  /* on a poster: watched, a disc with a check, always in the top corner; saved to the Library (not on the Library's own
-     page) a disc of the same make with a bookmark, beside it: the accent lit from above, a fine light edge, a soft
-     shadow, the marks in the accent's own contrast colour */
-  int watched = !wide && lib_item_watched(it), inLib = !wide && SCR != SCR_LIB && lib_has(it->id), rtl = app_rtl();
-  float bx = rtl ? x + 12 : x + w - 12 - 42, by = y + 12;
-  if (inLib) { float sx = watched ? (rtl ? bx + 42 + 8 : bx - 8 - 42) : bx; /* saved: a disc of the same make, a bookmark in it, beside the check (or in the corner alone) */
+/* a title's marks, discs of 42 from (bx, by), a second one beside the first on the side dir says (-1 to its left, 1 to
+   its right): watched, a check; saved to the Library (not on the Library's own page), a bookmark: the accent lit from
+   above, a fine light edge, a soft shadow, the marks in the accent's own contrast colour. Returns how many it drew */
+int card_marks(const Item *it, float bx, float by, int dir) {
+  int watched = lib_item_watched(it), inLib = SCR != SCR_LIB && lib_has(it->id);
+  if (inLib) { float sx = watched ? bx + dir * 50 : bx; /* saved: a disc of the same make, a bookmark in it, beside the check (or in the corner alone) */
     gfx_shadow(sx, by + 3, 42, 42, 21, 12, BLACK_A(120)); gfx_circle(sx + 21, by + 21, 21, ACC | 0xff000000u);
     gfx_rrect_v(sx, by, 42, 42, 21, WHITE_A(70), WHITE_A(0)); gfx_ring(sx, by, 42, 42, 21, 1.5f, WHITE_A(70));
     icon_draw("saved", sx + 10, by + 10, 22, ACC_FG); }
@@ -309,6 +300,22 @@ static int card_body(const Item *it, const CardPrep *cp, float x, float y, float
     gfx_shadow(bx, by + 3, 42, 42, 21, 12, BLACK_A(120)); gfx_circle(bx + 21, by + 21, 21, ACC | 0xff000000u);
     gfx_rrect_v(bx, by, 42, 42, 21, WHITE_A(70), WHITE_A(0)); gfx_ring(bx, by, 42, 42, 21, 1.5f, WHITE_A(70));
     icon_draw("check", bx + 9, by + 9, 24, ACC_FG); gfx_scale_pop(); }
+  return watched + inLib; }
+/* the Live now band's last card: All channels, a quiet glass tile with the live mark and its words */
+static void allch_tile(float x, float y, float w, float h) { livewall_card(x, y, w, h, CARD_R, 0); }
+static int card_body(const Item *it, const CardPrep *cp, float x, float y, float w, float h, int wide, int label, int loadArt) {
+  int shown; CardPrep own;
+  if (!strcmp(it->id, LIVE_ALL_ID)) { allch_tile(x, y, w, h); return 1; }
+  if (!cp) { card_prep(&own, it, wide, NULL); cp = &own; } /* a card without its own: resolved here, as before */
+  card_art(cp->art, x, y, w, h, CARD_R, wide, loadArt, &shown);
+  gfx_clip_push(x, y, w, h);
+  if (shown < 0) { gfx_clip_pop(); card_standin(it, x, y, w, h, CARD_R, wide, 0); gfx_clip_push(x, y, w, h); } /* the art failed: its stand-in, never an empty card */
+  int cat = wide && cp->cat; if (cat) wide = 0; /* (#116: a landscape catalog's card: 16:9, otherwise a poster's, its marks and no name over it) */
+  if (label && !wide) { float lh = text_line_height(25), gh = 34 + lh + 13; gfx_rrect_v(x, y + h - gh, w, gh, 0, BLACK_A(0), BLACK_A(235)); text_draw(it->name, app_rtl() ? x + w - 15 : x + 15, y + h - 13 - lh, 25, 600, WHITE_A(255), 0, w - 30, ALIGN_START); }
+  /* on a poster: watched, a disc with a check, always in the top corner; saved to the Library (not on the Library's own
+     page) a disc of the same make with a bookmark, beside it: the accent lit from above, a fine light edge, a soft
+     shadow, the marks in the accent's own contrast colour */
+  int rtl = app_rtl(); if (!wide) card_marks(it, rtl ? x + 12 : x + w - 12 - 42, y + 12, rtl ? 1 : -1);
   if (live_type(it->type)) { /* a channel: LIVE, small, on dark glass in the top corner */
     static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 20, 800, 1.2f); }
     float cw = 12 + 10 + 8 + lw + 13, ch = 8 + text_line_height(20), cx = rtl ? x + w - 12 - cw : x + 12;
@@ -513,24 +520,29 @@ void pill_tick(Pill *p, float dt) { tween_tick(&p->x, dt); tween_tick(&p->y, dt)
    media; the red pill breathing, a ring leaving it) or off air (st -1: the broadcast sign struck through, greyed, "Off
    air" under it); while it is being tried (st 0), a small turning arc and "Checking…" (never LIVE on trust). One fades
    into the next through k3 (the caller's, kept between frames). sc scales it (1: 36 tall); rtl: x is its right edge.
-   Returns its top row's width */
-float live_mark(float x, float y, float sc, int rtl, float *k3, int st) {
+   Returns its top row's width. row: all on one line (Off air beside its sign, not under it), its width eased between
+   the states (what stands beside it never jumps); under: the colour the sign's strike is cut out of (0: the app's dark) */
+float live_mark(float x, float y, float sc, int rtl, float *k3, int st, int row, uint32_t under) {
   float sp = fminf(1, app_dt() * 7); k3[0] += ((st == 1) - k3[0]) * sp; k3[1] += ((st == -1) - k3[1]) * sp; k3[2] += ((st == 0) - k3[2]) * sp;
+  float ka[3]; for (int i = 0; i < 3; i++) ka[i] = row ? k3[i] * k3[i] : k3[i]; /* (on one line the states share a place: the one going is nearly gone before the next shows, never "LIVEng…") */
   double now = app_now(); int px = (int)(19 * sc + 0.5f); float lw = text_width(T("LIVE"), px, 800, 2.4f * sc);
   float ch = 36 * sc, cw = (16 + 10 + 10) * sc + lw + 18 * sc, pu = 0.5f + 0.5f * sinf((float)now * 2.6f), rp = (float)fmod(now / 1.8, 1), is = 36 * sc;
   float x0 = rtl ? x - cw : x, dx = x0 + (16 + 5) * sc, tx = x0 + (16 + 10 + 10) * sc, ty = y + ch / 2 - text_line_height(px) / 2;
-  if (k3[0] > 0.01f) { gfx_opacity_push(k3[0]);
+  if (ka[0] > 0.01f) { gfx_opacity_push(ka[0]);
     gfx_ring(x0 - 8 * rp, y - 8 * rp, cw + 16 * rp, ch + 16 * rp, ch / 2 + 8 * rp, 2.0f, RGBA(0xff, 0x3b, 0x3b, (int)(110 * (1 - rp) * (1 - rp))));
     gfx_rrect_v(x0, y, cw, ch, ch / 2, RGB(0xf2, 0x3a, 0x3a), RGB(0xc8, 0x1e, 0x1e));
     gfx_circle(dx, y + ch / 2, (5 + 4 * pu) * sc, WHITE_A((int)(80 * (1 - pu)))); gfx_circle(dx, y + ch / 2, 5 * sc, WHITE_A(255));
     text_draw(T("LIVE"), tx, ty, px, 800, WHITE_A(255), 2.4f * sc, 0, ALIGN_LEFT); gfx_opacity_pop(); }
-  if (k3[2] > 0.01f) { gfx_opacity_push(k3[2]); /* being tried: a small turning arc and the word, in the mark's place */
+  if (ka[2] > 0.01f) { gfx_opacity_push(ka[2]); /* being tried: a small turning arc and the word, in the mark's place */
     float ccx = rtl ? x - 10 * sc : x + 10 * sc, ccy = y + ch / 2, ph = (float)fmod(now / 0.9, 1) * 6.2832f; for (int q = 0; q <= 8; q++) { float an = ph - 2.356f + 1.5708f * q / 8; gfx_circle(ccx + cosf(an) * 8 * sc, ccy + sinf(an) * 8 * sc, 1.6f * sc, WHITE_A(170)); }
     int cp = (int)(18 * sc + 0.5f); text_draw(T("Checking…"), rtl ? x - 28 * sc : x + 28 * sc, ccy - text_line_height(cp) / 2, cp, 600, WHITE_A(150), 0.3f, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT); gfx_opacity_pop(); }
-  if (k3[1] > 0.01f) { gfx_opacity_push(k3[1]); uint32_t g = WHITE_A(120); float ix = rtl ? x - is : x;
+  if (ka[1] > 0.01f) { gfx_opacity_push(ka[1]); uint32_t g = WHITE_A(120); float ix = rtl ? x - is : x;
     icon_draw("wn_live", ix, y, is, g);
-    for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ix + 4 * sc + (is - 8 * sc) * t, y + is - 4 * sc - (is - 8 * sc) * t, 3.4f * sc, RGB(10, 9, 15)); } /* the strike, cut out of the sign */
+    for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ix + 4 * sc + (is - 8 * sc) * t, y + is - 4 * sc - (is - 8 * sc) * t, 3.4f * sc, under ? under : RGB(10, 9, 15)); } /* the strike, cut out of the sign */
     for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ix + 4 * sc + (is - 8 * sc) * t, y + is - 4 * sc - (is - 8 * sc) * t, 1.6f * sc, g); }
-    text_draw(T("Off air"), x, y + is + 6 * sc, (int)(18 * sc + 0.5f), 600, WHITE_A(140), 0.3f, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT); gfx_opacity_pop(); }
+    int op = (int)(18 * sc + 0.5f); if (row) text_draw(T("Off air"), rtl ? x - is - 10 * sc : x + is + 10 * sc, y + ch / 2 - text_line_height(op) / 2, op, 600, WHITE_A(140), 0.3f, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
+    else text_draw(T("Off air"), x, y + is + 6 * sc, op, 600, WHITE_A(140), 0.3f, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT); gfx_opacity_pop(); }
+  if (row) { static float ow, cwd; static unsigned lg; if (!ow || lg != i18n_gen()) { lg = i18n_gen(); ow = text_width(T("Off air"), 18, 600, 0.3f); cwd = text_width(T("Checking…"), 18, 600, 0.3f); }
+    float ks = k3[0] + k3[1] + k3[2]; if (ks < 0.01f) return cw; return (k3[0] * cw + k3[1] * (is + 10 * sc + ow * sc) + k3[2] * (28 * sc + cwd * sc)) / ks; }
   return k3[1] > 0.5f ? is : cw;
 }

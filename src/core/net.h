@@ -30,11 +30,14 @@ void     net_pump(void);           /* delivers finished requests; call once per 
 struct cJSON *net_json(const unsigned char *body);
 void     net_json_free(struct cJSON *j);   /* a parsed answer freed off the drawing thread */
 int      net_pending(void);
+int      net_running_ms(unsigned id); /* how long a worker has been on this request: -1 while queued or once it is done */
 /* synchronous fetch for worker threads of other modules (images); returns malloc'd body or NULL */
 unsigned char *net_fetch_sync(const char *url, size_t *len, int *status, int timeoutMs);
 void net_fetch_stats(long *n, long *fresh); /* the synchronous fetches so far, and how many opened a new connection */
 /* the same with one extra request header ("Authorization: Bearer ..."), NULL for none */
 unsigned char *net_fetch_sync_hdr(const char *url, const char *extraHeader, size_t *len, int *status, int timeoutMs);
+/* a blocking POST on a handle of its own (headers: a NULL-ended list of "Name: value"): the status, 0 for no answer */
+int net_post_sync(const char *url, const char *const *headers, const void *body, size_t len, int timeoutMs);
 
 /* A GET read as it arrives, for worker threads (it blocks): sink gets each piece, and (p NULL, n 0) now and then
    while nothing comes; returning 0 stops the download. Returns the HTTP status of a finished download, 0 when it

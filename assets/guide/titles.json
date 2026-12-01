@@ -5,7 +5,8 @@
   "name": "Northern Drift",
   "description": "A lighthouse keeper follows a signal across the frozen sea, and finds a town that should not be there.",
   "releaseInfo": "2024",
-  "runtime": "1h 52m"
+  "runtime": "1h 52m",
+  "imdbRating": 7.4
  },
  {
   "id": "demo2",
@@ -13,7 +14,8 @@
   "name": "Paper Moons",
   "description": "Two rival illustrators share one small studio for a summer, and one very large deadline.",
   "releaseInfo": "2023",
-  "runtime": "1h 38m"
+  "runtime": "1h 38m",
+  "imdbRating": 7.1
  },
  {
   "id": "demo3",
@@ -21,7 +23,8 @@
   "name": "Glass Orchard",
   "description": "In a valley where the fruit grows clear as glass, a young botanist uncovers why nothing ever rots.",
   "releaseInfo": "2025",
-  "runtime": "2h 04m"
+  "runtime": "2h 04m",
+  "imdbRating": 7.8
  },
  {
   "id": "demo4",
@@ -29,7 +32,8 @@
   "name": "Velvet Signal",
   "description": "A late-night radio host starts receiving calls from listeners who say they live tomorrow.",
   "releaseInfo": "2022",
-  "runtime": "1h 47m"
+  "runtime": "1h 47m",
+  "imdbRating": 6.9
  },
  {
   "id": "demo5",
@@ -37,7 +41,8 @@
   "name": "Low Tide City",
   "description": "When the harbour drains overnight, a diver and a dockworker race to find what the water hid.",
   "releaseInfo": "2024",
-  "runtime": "1h 59m"
+  "runtime": "1h 59m",
+  "imdbRating": 7.3
  },
  {
   "id": "demo6",
@@ -45,7 +50,8 @@
   "name": "Ember and Ash",
   "description": "Two siblings inherit a failing glassworks and one last furnace that never cools.",
   "releaseInfo": "2023",
-  "runtime": "2h 11m"
+  "runtime": "2h 11m",
+  "imdbRating": 7.6
  },
  {
   "id": "demo7",
@@ -53,6 +59,7 @@
   "name": "Halcyon Run",
   "description": "A courier with one rule, never look at the package, takes the strangest delivery of her life.",
   "releaseInfo": "2025",
-  "runtime": "1h 44m"
+  "runtime": "1h 44m",
+  "imdbRating": 7.0
  }
 ]

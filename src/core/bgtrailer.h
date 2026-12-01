@@ -22,6 +22,7 @@ typedef struct {
   int   blocked;        /* the top bar, a sheet or menu, the player or the splash is up */
   int   spotlight;      /* Discover's spotlight is showing: it moves on by itself */
   int   shedding;       /* frames run late (the pace stepped down): no trailer for now */
+  float wait;           /* seconds at rest before one starts (0: 5, behind the page; in the poster: sooner) */
 } BgtView;
 
 typedef struct {
@@ -32,8 +33,10 @@ typedef struct {
 } BgtHooks;
 
 void bgt_init(const BgtHooks *h);
+const char *bgt_title(void);       /* the title whose trailer is on its way or playing ("" none) */
 void bgt_tick(const BgtView *v);    /* once a frame, from whatever screen is up */
 void bgt_key(void);                 /* any key or pointer action: it stops at once */
+void bgt_now(void);                 /* the next tick decides at once (not on its one-second beat): the Appearance studio's preview starts without the rest delay */
 void bgt_release_now(void);         /* the player is about to load: hidden and unloaded now, no fade */
 void bgt_playing(void);             /* the backend shows its first frame */
 void bgt_ended(void);               /* it ended (or failed for good) */

@@ -50,6 +50,7 @@ void gfx_glare(float x, float y, float w, float h, float radius, float pos, uint
 void gfx_shadow_under(float x, float y, float w, float h, float r, float blur, uint32_t c, float bx, float by, float bw, float bh, float br); /* the shadow of an opaque box drawn over it */
 float gfx_opacity_now(void);
 void gfx_circle(float cx, float cy, float r, uint32_t color);
+int  gfx_live_shapes(int on);   /* 1: rounded shapes worked out in the shader (sizes that change every frame); returns what it was */
 
 /* textures */
 void gfx_tex_recycle(GLuint t, int w, int h, int ch, int linear); /* a picture's texture let go: kept a moment for the next one of its size */
@@ -65,6 +66,7 @@ float  gfx_tex_fade(GLuint tex);
 void gfx_liquid_spot(float u, float v, float k); /* the next liquid quad: a moving spot of light at (u, v) of the box (0..1) bending the picture under it, k 0..1 */
 void gfx_liquid(GLuint tex, float x, float y, float w, float h, float r, float pull, float alpha, float u0, float v0, float u1, float v1);
 void gfx_image(GLuint tex, float x, float y, float w, float h, float radius, uint32_t tint, float u0, float v0, float u1, float v1);
+void gfx_image_h(GLuint tex, float x, float y, float w, float h, float radius, uint32_t left, uint32_t right, float u0, float v0, float u1, float v1); /* its tint gliding from left to right */
 /* the same turned in depth (rx about its horizontal middle, ry about its vertical one, degrees), seen from dist layout units */
 /* an alpha texture (text) coloured */
 void gfx_alpha_tex_rot(GLuint tex, float x, float y, float w, float h, float deg, uint32_t c, float u0, float v0, float u1, float v1); /* turned about its centre */

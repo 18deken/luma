@@ -50,6 +50,8 @@ void plat_pointer_visible(int on);
 /* the TV's pointer can be hidden by the app (its SDL has the call): else the app's own pointer does not go away
    after a while by itself, only with the TV's (its 485 notice), so a still pointer never stays on screen pointing at nothing */
 int plat_pointer_can_hide(void);
+/* the remote has the red and green keys (the top bar marks them); 1 unless a platform knows otherwise */
+int plat_has_color_keys(void);
 /* the panel's lines (2160 on a 4K TV) from the platform itself, without a system service; 0 when unknown */
 int plat_panel_lines(void);
 #endif

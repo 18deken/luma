@@ -55,7 +55,7 @@ for ABI in arm64-v8a armeabi-v7a; do
   rm -f "$JNI/$ABI"/*.so
   B="$ROOT/build/atv-$ABI"
   [ -f "$B/libmain.so" ] || { echo "error: $ABI not built ($B/libmain.so): run tools/build.sh atv-arm64 and tools/build.sh atv-armv7 first, the APK carries both" >&2; exit 1; }
-  NEWER=$(find "$ROOT/src" "$ROOT/tools/build.sh" -newer "$B/libmain.so" \( -name '*.c' -o -name '*.h' -o -name '*.m' -o -name build.sh \) 2>/dev/null | head -1)
+  NEWER=$(find "$ROOT/src" "$ROOT/tools/build.sh" "$B/sbkeys.h" "$B/sbxk.h" -newer "$B/libmain.so" \( -name '*.c' -o -name '*.h' -o -name '*.m' -o -name build.sh \) 2>/dev/null | head -1)   # (the keys headers too: a relay or secret changed since)
   [ -z "$NEWER" ] || { echo "error: $ABI's libmain.so is older than ${NEWER#$ROOT/}: run tools/build.sh atv-$([ $ABI = arm64-v8a ] && echo arm64 || echo armv7) (build.sh builds one target per run)" >&2; exit 1; }
   for f in "$B/deps/lib/libSDL2.so" "$B/deps/lib/libcurl.so" "$B/libmain.so"; do
     if [ -f "$f" ]; then
@@ -91,6 +91,16 @@ if [ -d "$OLD" ]; then
   done
 fi
 
+# crash reports: both processors the same, and sending only when asked for (SB_CRASH_SEND=1 at build.sh and here: the
+# owner's go for a release, or one approved test). The address is never printed.
+CR=""; for ABI in arm64-v8a armeabi-v7a; do K="$ROOT/build/atv-$ABI/sbkeys.h"
+  if grep -q '^#define SB_CRASH_URL ""' "$K" 2>/dev/null; then st=off; elif grep -q '^#define SB_CRASH_URL "' "$K" 2>/dev/null; then st=on; else st=unknown; fi
+  [ "$st" != unknown ] || { echo "error: $ABI: no crash-report setting in $K: run tools/build.sh again" >&2; exit 1; }
+  [ -z "$CR" ] || [ "$CR" = "$st" ] || { echo "error: crash reports are on for one processor and off for the other: build both the same way" >&2; exit 1; }
+  CR=$st; done
+[ "$CR" = off ] || [ "${SB_CRASH_SEND:-}" = 1 ] || { echo "error: these libraries send crash reports: package them only with SB_CRASH_SEND=1 (the owner's go)" >&2; exit 1; }
+echo "== crash reports in this APK: $CR"
+
 # Release keystore, created once.
 if [ "$MODE" = release ] && [ ! -f "$PROPS" ]; then
   mkdir -p "$KEYS"
@@ -111,6 +121,16 @@ VERSION="${SB_VERSION:-$(python3 -c 'import json,sys; print(json.load(open(sys.a
 OUTDIR="$PHONE/app/build/outputs/apk/$MODE"
 GITREV=$(git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)$(git -C "$ROOT" diff --quiet HEAD -- src 2>/dev/null || echo +)
 for ABI in arm64-v8a armeabi-v7a; do D="$ROOT/dist/dbg/$GITREV/$ABI"; mkdir -p "$D"; for f in libmain.dbg.so libsbengine.dbg.so; do [ -f "$ROOT/build/atv-$ABI/$f" ] && cp "$ROOT/build/atv-$ABI/$f" "$D/"; done; done   # (a crash's addresses named from these: getlogs.js)
+# every packaged build's unstripped libraries, by the id its crash records carry (SBBUILDID, 12 hex), in the private
+# symbols folder the crash tools read (~/origin-build/symbols/androidtv/<build>/<abi>/: libmain.so with its line
+# tables, the engine's), the last 40 builds kept
+SYMROOT="${ORIGIN_BUILD:-$HOME/origin-build}/symbols/androidtv"
+for ABI in arm64-v8a armeabi-v7a; do S="$ROOT/build/atv-$ABI"; [ -f "$S/libmain.so" ] || continue
+  BID=$(LC_ALL=C grep -ao 'SBBUILDID:[0-9a-f]\{32\}' "$S/libmain.so" | head -1 | cut -c11-22 || true); [ -n "$BID" ] || { echo "warning: $ABI: no build id in libmain.so, its symbols not kept" >&2; continue; }
+  SD="$SYMROOT/$BID/$ABI"; mkdir -p "$SD"; cp "$S/libmain.dbg.so" "$SD/libmain.so"
+  if [ -f "$S/libsbengine.dbg.so" ]; then cp "$S/libsbengine.dbg.so" "$SD/libsbengine.so"; elif [ -f "$S/libsbengine.so" ]; then cp "$S/libsbengine.so" "$SD/"; fi
+done
+ls -dt "$SYMROOT"/*/ 2>/dev/null | tail -n +81 | xargs rm -rf   # (one folder per processor's build: 80 = the last 40 packagings)
 SRC=""; for f in "$OUTDIR/app-$MODE.apk" "$OUTDIR/app-$MODE-unsigned.apk"; do [ -f "$f" ] && { SRC="$f"; break; }; done
 [ -n "$SRC" ] || { echo "error: no APK found in $OUTDIR" >&2; exit 1; }
 # both library sets, the same files in each (an APK missing one would install and fail on half of the devices)

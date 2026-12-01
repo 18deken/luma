@@ -21,5 +21,9 @@ int main(void) {
   t("a timestamp that is not a number", "{\"state\": \"Active\", \"timestamp\": 12abc}", 0, "");
   t("refused", "{\"returnValue\": false, \"errorCode\": -1, \"errorText\": \"Denied\"}", 0, "");
   t("NULL", NULL, 0, "");
+  t("webOS 4.x: no state, a string timestamp", "{ \"returnValue\": true, \"timestamp\": \"4108094143\", \"instantBoot\": \"on\" }", 1, "\"4108094143\"");
+  t("webOS 4.x: no state, a number timestamp", "{\"returnValue\":true,\"timestamp\":3633120424}", 1, "3633120424");
+  t("a refusal with a timestamp", "{\"returnValue\": false, \"timestamp\": \"5\"}", 0, "");
+  t("a state other than Active, no other key", "{\"state\": \"Ready\", \"timestamp\": \"9\"}", 0, "");
   printf(fails ? "%d failed\n" : "all ok\n", fails); return fails ? 1 : 0;
 }

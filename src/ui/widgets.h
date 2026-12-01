@@ -29,7 +29,7 @@ float meta_draw_p(const MetaParts *p, float x, float y, uint32_t color, int alig
 void card_draw(const Item *it, float x, float y, int wide, int label, int loadArt);
 /* what a card shows that only changes with its data, resolved once per item (rows keep one beside each item): the
    picture's address (artOverride: a translated poster), the address to fetch ahead, the wide card's label and time left */
-typedef struct { char art[512], pre[512], lbl[300], left[64]; float leftW; unsigned lg; } CardPrep;
+typedef struct { char art[512], pre[512], lbl[300], left[64]; float leftW; unsigned lg; int cat; } CardPrep; /* cat: a landscape catalog's card (#116) */
 void card_prep(CardPrep *cp, const Item *it, int wide, const char *artOverride);
 int  card_draw_prep(const Item *it, const CardPrep *cp, float x, float y, float w, float h, int wide, int label, int loadArt);
 /* the same at any size (the boards' rows: 300x450 and 500x281); returns 1 when the art is in, 0 while it waits, -1 when it failed */
@@ -44,6 +44,7 @@ void ph_surface(float x, float y, float w, float h, float r);         /* the sur
 /* the picture (its corners baked in) over the waiting look, which stays until the picture has faded in; returns 1 when drawn */
 int  ph_picture(GLuint tex, float x, float y, float w, float h, float r, uint32_t tint);
 void card_standin(const Item *it, float x, float y, float w, float h, float r, int wide, float foot); /* a title with no art to show: its backdrop (wide: its poster) or a colour of its name, the title over it (foot: room kept clear under it, for a tag) */
+int  card_marks(const Item *it, float bx, float by, int dir); /* a title's watched and saved discs (42) from there, the second beside the first (dir -1 left, 1 right) */
 void card_draw_round(const Item *it, float x, float y, float d); /* a live channel's round badge (All channels: the one marked LIVE) */
 int  ph_hold(void);   /* development (SB_PH_HOLD=1): pictures are held back, every placeholder stays */
 
@@ -88,5 +89,5 @@ typedef struct { Tween x, y, w, h, a; int shown; float dur; } Pill;
 void pill_to(Pill *p, float x, float y, float w, float h);
 void pill_hide(Pill *p);
 void pill_tick(Pill *p, float dt);
-float live_mark(float x, float y, float sc, int rtl, float *k3, int st); /* a channel's state: LIVE, faint (not known) or Off air; its top row's width */
+float live_mark(float x, float y, float sc, int rtl, float *k3, int st, int row, uint32_t under); /* a channel's state: LIVE, faint (not known) or Off air; its top row's width */
 #endif

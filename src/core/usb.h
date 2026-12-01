@@ -20,4 +20,7 @@ int         usb_cache_on(UsbDrive *out);    /* 1 when torrents should use it now
 int         usb_unreachable(char *name, size_t n); /* 1 when the TV has a drive mounted that this app cannot reach (a jail made before it came); its label */
 unsigned    usb_serial(void);               /* changes when a drive comes or goes, or its switch changes */
 void        usb_shutdown(void);             /* the watcher ends (at exit) */
+int usb_seen(char *out, size_t n);         /* every place a drive was seen at in the last look, and what came of it (labels masked) */
+void usb_mask_path(const char *path, const char *label, char *out, size_t n); /* a path with the part that is the drive's name written <label> */
+int usb_blocked(void); /* the TV keeps its drives from the app even after a restart (some webOS versions): no restart asked for */
 #endif

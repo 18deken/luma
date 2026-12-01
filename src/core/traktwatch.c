@@ -3,6 +3,7 @@
 #include "core/traktwatch.h"
 #include "core/scrobble.h"
 #include "core/store.h"
+#include "core/profiles.h"
 #include "core/net.h"
 #include "core/json.h"
 extern void plat_thread_background(int nice); /* (platform/plat.h: kept out, the test builds this alone) */
@@ -24,6 +25,7 @@ extern double app_now(void);
 typedef struct { char id[16]; long long at; } TwM;                                   /* a film: when last watched */
 typedef struct { char id[16]; long long at; int n; unsigned *se; long long *eat; } TwS; /* a show: its episodes (season << 16 | number, sorted) and when */
 typedef struct { TwM *m; int nm; TwS *s; int ns; char am[40], ae[40]; } TwData;          /* am / ae: Trakt's last activity for films / episodes */
+static char wlActs[96]; /* the watchlist's last change as last read ("" not yet: the first read only notes it) */
 static TwData *D;             /* what shows (main thread only; never changed once made, replaced whole) */
 static unsigned ver = 1, gen = 1;  /* gen: the connection's; an answer for an earlier one is dropped */
 static struct { int loaded, busy, needM, needE, needP, wasOpen, writes; char pa[80]; double nextAt; char am[40], ae[40]; TwM *m; int nm; TwS *s; int ns; int haveM, haveE; } W;
@@ -80,7 +82,7 @@ static char *to_disk(const TwData *d) {
     for (int k = 0; k < s->n; k++) { cJSON_AddItemToArray(eps, cJSON_CreateNumber(s->se[k] >> 16)); cJSON_AddItemToArray(eps, cJSON_CreateNumber(s->se[k] & 0xffff)); cJSON_AddItemToArray(eps, cJSON_CreateNumber((double)s->eat[k])); }
     cJSON_AddItemToArray(e, eps); cJSON_AddItemToArray(sa, e); }
   char *t = cJSON_PrintUnformatted(o); cJSON_Delete(o); return t; }
-static void disk_path(char *p, size_t cap) { snprintf(p, cap, "%s/trakt-watched.json", store_data_dir()); }
+static void disk_path(char *p, size_t cap) { char nm[200]; profiles_person_file("trakt-watched.json", nm, sizeof nm); snprintf(p, cap, "%s/%s", store_data_dir(), nm); } /* (the person in use: main keeps today's name) */
 
 typedef struct { int kind, gen; char *body; char path[1200]; TwData *d; TwM *m; int nm; TwS *s; int ns; } Job; /* kind: 0 the disk copy, 1 films, 2 shows, 3 a write */
 static void job_done(int st, const unsigned char *b, size_t n, void *ud);
@@ -140,15 +142,19 @@ static void job_done(int st, const unsigned char *b, size_t n, void *ud) { (void
   if (k->kind == 1) { if (k->m) { W.m = k->m; W.nm = k->nm; W.haveM = 1; } }
   else if (k->s) { W.s = k->s; W.ns = k->ns; W.haveE = 1; }
   free(k); ask_next(); }
+void (*tw_watchlist_hook)(void); int (*tw_rows_hook)(void);
 static void on_acts(int st, const unsigned char *b, size_t n, void *ud) {
   (void)n; if ((unsigned)(uintptr_t)ud != gen) return; cJSON *j = st == 200 ? net_json(b) : NULL;
   if (!j) { net_json_free(j); W.busy = 0; if (st) fprintf(stderr, "[trakt] last activities not read (%d)\n", st); return; }
+  { char wl[96]; snprintf(wl, sizeof wl, "%s|%s", js_str(js_obj(j, "movies"), "watchlisted_at", ""), js_str(js_obj(j, "shows"), "watchlisted_at", "")); /* (a title added to the watchlist or taken off it elsewhere: Home's Trakt Watchlist rows asked again) */
+    if (wlActs[0] && strcmp(wl, wlActs) && tw_watchlist_hook) { fprintf(stderr, "[trakt] the watchlist changed: its rows again\n"); tw_watchlist_hook(); } snprintf(wlActs, sizeof wlActs, "%s", wl); }
   snprintf(W.am, sizeof W.am, "%s", js_str(js_obj(j, "movies"), "watched_at", "")); snprintf(W.ae, sizeof W.ae, "%s", js_str(js_obj(j, "episodes"), "watched_at", ""));
   snprintf(W.pa, sizeof W.pa, "%s|%s", js_str(js_obj(j, "movies"), "paused_at", ""), js_str(js_obj(j, "episodes"), "paused_at", "")); net_json_free(j);
   int marks = tw_on(); W.needM = marks && (!D || strcmp(W.am, D->am)); W.needE = marks && (!D || strcmp(W.ae, D->ae)); W.needP = tw_cw_on() && strcmp(W.pa, pbActs); W.haveM = W.haveE = 0;
   if (!W.needM && !W.needE && !W.needP) { W.busy = 0; return; } /* (nothing new: nothing asked) */
   ask_next(); }
 
+void tw_check_soon(void) { double now = app_now(); if (W.nextAt > now + 1) W.nextAt = now + 1; }
 int tw_on(void) { return scrobble_state() == TRAKT_LINKED && strcmp(store_get("traktMarks", "true"), "false") != 0; }
 int tw_cw_on(void) { return scrobble_state() == TRAKT_LINKED && strcmp(store_get("traktCw", "true"), "false") != 0; }
 unsigned tw_ver(void) { return ver; }
@@ -157,7 +163,7 @@ void tw_tick(void) {
   double now = app_now();
   if (!W.loaded && !W.writes) { W.loaded = 1; /* (never while a write is out: one for a connection gone could be read back) */ W.nextAt = now + 5; Job *k = calloc(1, sizeof *k); if (k) { k->kind = 0; k->gen = (int)gen; disk_path(k->path, sizeof k->path); job_start(k); } } /* the disk copy first, Trakt a moment after the start */
   int open = player_open(); if (W.wasOpen && !open) W.nextAt = now + AFTER_FILM; W.wasOpen = open; /* (closed: what was just watched, a moment later) */
-  if ((!tw_on() && !tw_cw_on()) || W.busy || now < W.nextAt || open) return; /* (never while a film plays) */
+  if ((!tw_on() && !tw_cw_on() && !(tw_rows_hook && tw_rows_hook())) || W.busy || now < W.nextAt || open) return; /* (never while a film plays) */
   W.nextAt = now + CHECK_EVERY; if (scrobble_get("/sync/last_activities", on_acts, (void *)(uintptr_t)gen)) W.busy = 1; }
 
 /* ---- what shows ---- */
@@ -212,7 +218,9 @@ void tw_play_drop(const char *id) {
     if (c) cJSON_AddItemToArray(c, cJSON_CreateNumber((double)PB[i].pid)); } /* (and never shown here again, whatever Trakt answers) */
   if (c) { while (cJSON_GetArraySize(c) > 200) cJSON_DeleteItemFromArray(c, 0); store_set_node("twPbDrop", c); }
   if (k != npb) { npb = k; ver++; } }
-void tw_forget(void) {
+/* the person in use changed (profiles): what is in memory is let go and theirs read from their own file (nothing deleted) */
+void tw_reload(void) { wlActs[0] = 0; gen++; data_free(D); D = NULL; finish(0); W.loaded = 0; W.needM = W.needE = W.needP = 0; ver++; free(PB); PB = NULL; npb = 0; pbActs[0] = 0; }
+void tw_forget(void) { wlActs[0] = 0;
   gen++; data_free(D); D = NULL; finish(0); W.loaded = 0; W.needM = W.needE = W.needP = 0; ver++; /* (writes still out: counted down as they come back) */
   free(PB); PB = NULL; npb = 0; pbActs[0] = 0;
   char p[1200]; disk_path(p, sizeof p); remove(p); store_remove("twHide"); store_remove("twPbDrop"); }

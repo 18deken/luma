@@ -86,10 +86,13 @@ static GLuint soft_tex(void) { static GLuint t; if (t) return t; enum { N = 64 }
 
 /* All channels set as a wordmark: capitals (where the language has them), heavy and tight. x is its anchor for
    align; returns the height used */
-float livewall_word(float x, float y, int px, float maxW, int align) {
+static const char *word_str(void) {
   static char wd[128]; static unsigned lg; if (lg != i18n_gen() || !wd[0]) { lg = i18n_gen(); snprintf(wd, sizeof wd, "%s", T("All channels"));
     int ascii = 1; for (const char *p = wd; *p; p++) if ((unsigned char)*p >= 128) ascii = 0; if (ascii) for (char *p = wd; *p; p++) *p = (char)toupper((unsigned char)*p); }
-  text_draw(wd, x, y, px, 900, WHITE_A(255), -px * 0.025f, maxW, align);
+  return wd; }
+float livewall_word(float x, float y, int px, float maxW, int align) {
+  const char *wd = word_str(); int fp = px; if (maxW > 0) { float w = text_width(wd, px, 900, -px * 0.025f); if (w > maxW) { fp = (int)(px * maxW / w); if (fp < px / 2) fp = px / 2; while (fp > px / 2 && text_width(wd, fp, 900, -fp * 0.025f) > maxW - 2) fp--; } } /* (measured again at its own size: the width is not quite in proportion, and a hair over made "ALL CHANNE...") */ /* (a long word, a long language: smaller, whole, standing on the same foot, never "ALL CHAN...") */
+  text_draw(wd, x, y + text_line_height(px) - text_line_height(fp), fp, 900, WHITE_A(255), -fp * 0.025f, maxW, align);
   return text_line_height(px);
 }
 
@@ -108,12 +111,14 @@ void livewall_card(float x, float y, float w, float h, float r, int focused) {
     float wy = cy - (lh + 8 + text_line_height(34)) / 2, tw = 16 + lw, tx = cx - tw / 2;
     gfx_circle(tx + 4, wy + lh / 2, 6 + 3 * pu, RGBA(0xff, 0x4a, 0x4a, (int)(60 * (1 - pu)))); gfx_circle(tx + 4, wy + lh / 2, 4.2f, RGB(0xff, 0x4a, 0x4a));
     text_draw(T("LIVE"), tx + 16, wy, 19, 800, WHITE_A(235), 2.6f, 0, ALIGN_LEFT);
-    livewall_word(cx, wy + lh + 8, 34, w - 32, ALIGN_CENTER); }
+    static float ww; static unsigned wg; if (!ww || wg != i18n_gen()) { wg = i18n_gen(); ww = text_width(word_str(), 34, 900, -34 * 0.025f); }
+    float sc = ww > w - 32 ? (w - 32) / ww : 1, fy = wy + lh + 8 + text_line_height(34); if (sc < 0.5f) sc = 0.5f; /* (one picture of the word at its one size, scaled to fit: a card growing never makes it again each frame, and it never goes missing for one) */
+    gfx_scale_push(sc, sc, cx, fy); livewall_word(cx, wy + lh + 8, 34, 0, ALIGN_CENTER); gfx_scale_pop(); }
   else { /* the round badge: LIVE alone at its centre with its red dot (the name is under the card) */
     float tw = 16 + lw, tx = cx - tw / 2, ty = cy - lh / 2;
     gfx_circle(tx + 4, ty + lh / 2, 6 + 3 * pu, RGBA(0xff, 0x4a, 0x4a, (int)(60 * (1 - pu)))); gfx_circle(tx + 4, ty + lh / 2, 4.2f, RGB(0xff, 0x4a, 0x4a));
     text_draw(T("LIVE"), tx + 16, ty, 19, 800, WHITE_A(245), 2.6f, 0, ALIGN_LEFT); }
-  gfx_ring(x, y, w, h, r, 1.5f, focused ? col_alpha(ac, 0.9f) : WHITE_A(40));
+  if (focused >= 0) gfx_ring(x, y, w, h, r, 1.5f, focused ? col_alpha(ac, 0.9f) : WHITE_A(40)); /* (focused < 0: no edge of its own, a part of a larger card: Unfold's unit) */
 }
 
 /* Home's hero over a live title: the wall across its top, the accent glowing in from the right, dark where the words and the rows sit */

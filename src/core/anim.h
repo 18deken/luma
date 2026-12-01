@@ -7,7 +7,7 @@
 
 typedef enum { EASE_OUT = 0, EASE_IN_OUT, EASE_OUT_BACK, EASE_LINEAR, EASE_OUT_SOFT,
   EASE_CSS_EASE, EASE_CSS_EASEOUT, EASE_ROW /* cubic-bezier(.25,1,.5,1) */, EASE_SNAP /* (.23,1,.32,1) */, EASE_STD /* (.4,0,.2,1) */, EASE_CSS_EASEIN, EASE_WEB /* (.2,.8,.2,1) */,
-  EASE_CSS_IO /* CSS 'ease-in-out' (.42,0,.58,1) */ } Ease;
+  EASE_CSS_IO /* CSS 'ease-in-out' (.42,0,.58,1) */, EASE_EMPH /* (.2,0,0,1): a soft first step, most of the way in a third of the time, a long settle */ } Ease;
 static inline float ease_bezier(float x1, float y1, float x2, float y2, float x);
 
 typedef struct {
@@ -32,6 +32,7 @@ static inline float ease_apply(Ease e, float x) {
     case EASE_CSS_EASEIN: return ease_bezier(.42f, 0, 1, 1, x);
     case EASE_WEB: return ease_bezier(.2f, .8f, .2f, 1, x);
     case EASE_CSS_IO: return ease_bezier(.42f, 0, .58f, 1, x);
+    case EASE_EMPH: return ease_bezier(.2f, 0, 0, 1, x);
     default: return 1 - powf(1 - x, 3);  /* EASE_OUT ~ cubic-bezier(.2,.8,.2,1) */
   }
 }

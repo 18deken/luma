@@ -9,5 +9,7 @@
   "USB drive found": "USB-schijf gevonden",
   "Set up": "Instellen",
   "Restart the TV for USB": "Herstart de tv voor USB",
-  "Why": "Waarom"
+  "Why": "Waarom",
+  "USB not available": "USB niet beschikbaar",
+  "This TV doesn't give apps its USB drives, even after a restart": "Deze tv geeft apps geen USB-schijven, ook niet na een herstart"
 }

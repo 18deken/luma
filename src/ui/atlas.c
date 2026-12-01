@@ -77,8 +77,10 @@ int atlas_put(const unsigned char *alpha, int w, int h, int preferPage, int keep
     if (pp && pp->tex && (!cool0 || frameNo - pp->lastUse >= 2) && fit(pp, pw, ph, &ox, &oy)) { at = preferPage; break; }
     for (int i = 0; at < 0 && i < npages; i++) if (i != preferPage && pages[i].tex && (!cool0 || frameNo - pages[i].lastUse >= 2) && fit(&pages[i], pw, ph, &ox, &oy)) at = i; }
   if (at < 0) { int n = new_page(); if (n >= 0 && fit(&pages[n], pw, ph, &ox, &oy)) at = n; }
-  if (at < 0) { /* all full: the page drawn least recently starts over, unless it was drawn this frame */
-    int old = -1; for (int i = 0; i < npages; i++) if (pages[i].tex && pages[i].lastUse != frameNo && (old < 0 || pages[i].lastUse < pages[old].lastUse)) old = i;
+  if (at < 0) { /* all full: the page drawn least recently starts over, unless it was drawn this frame or the last (its words
+                   would be gone for a frame while they are drawn again: Settings' own, as a big picture of a studio filled
+                   the pages); then the piece takes a texture of its own (the caller's) */
+    int old = -1; for (int i = 0; i < npages; i++) if (pages[i].lastUse + 1 < frameNo && (old < 0 || pages[i].lastUse < pages[old].lastUse)) old = i;
     if (old < 0) return 0;
     reset(&pages[old], 1);
     if (!fit(&pages[old], pw, ph, &ox, &oy)) return 0;

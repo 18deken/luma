@@ -21,7 +21,7 @@ typedef struct {
 } Screen;
 
 /* parameters for the title page */
-typedef struct { Item it; int openStreams; } DetailParams;
+typedef struct { Item it; int openStreams, playNow; } DetailParams; /* (playNow: Play from Home on a series with no episode known yet: the page plays its Play once it knows it) */
 
 extern Scr SCR;
 extern Screen *screens[SCR_N];
@@ -32,6 +32,9 @@ void app_init(void);
 void app_register(Scr s, Screen *sc);
 void app_go(Scr s, const void *params, int noStack);
 void app_back(void);
+const char *app_share_screen(void);
+void app_breadcrumb(const char *what);   /* one input for the breadcrumb ("a click", "typed 5 characters"): with the screen and the focused item */
+int  app_breadcrumbs(char *out, size_t cap); /* the last 30 inputs as "[in] ..." lines */ /* the screen a Share logs is about: home, discover, library, detail, search, settings, player, other */
 void app_key(int k, int down, int repeat);
 void app_text(const char *utf8);
 void app_tick(float dt);
@@ -49,6 +52,7 @@ void app_play_from_start(const Item *it);
 void app_open_external(const char *url, const char *name);  /* an addon's outside link: a stremio:///detail page here, else a code for the phone */
 void app_refresh_boards(void);        /* the library changed: the boards rebuild */
 extern int app_splash_done;
+extern char app_dev_play[1024], app_dev_title[160]; /* development builds: launch params devPlay / devTitle (main.c plays it) */
 extern int app_launch_cast;   /* opened by a phone to play something: the background trailer waits for its play */
 void app_launch_params(const char *json); /* the launch (or relaunch) parameters as JSON: {"cast":1} holds the background trailer for the phone's play */
 void app_reveal_start(void);                        /* first launch: the page rises in once the splash goes */
@@ -86,10 +90,16 @@ void  app_card_shake(void);      /* a held card that has no menu (a collection):
 float app_card_shake_dx(void);  /* its offset now (0 when still), for the screens to add to the focused card */
 int  app_key_held(void);               /* the key being handled repeats a held one (screens glide instead of popping) */
 int  app_ok_down(void);                /* OK is held down now (a sheet's own hold reads it) */
+void  app_clock_refresh(void); /* the clock's format changed: shown at once */
+void  app_clock_flash(void);   /* the bar's clock pill brightens once */
+void  accent_fade_time(float s); /* how long a new accent takes to fade in (0: the usual 0.75 s) */
 int   app_clock_12(void); /* Settings › Appearance › Clock: 12-hour (3:30 PM) rather than 24-hour (15:30) */
 void  app_fmt_hm(int h, int m, char *out, size_t cap); /* a time of day as that setting says */
 void  app_clock_draw(float right, float y, float alpha); /* the pages' clock, its right edge at x (the player's too) */
 void  app_clock_top(void); /* the bar's clock over the start screen and the guide (main, last) */
+void  app_clock_face_next(void);   /* the next app_clock_draw shows the face of the one watching in its pill (the player) */
+void  app_edit_kick(float dir, float amt); /* Edit Home: the Home shown just changed (dir -1 back, +1 on): the capsule's glass answers */
+void  app_clock_face_slot(float *cx, float *cy, float *d); /* where the face of the one watching sits in the clock's glass (profiles) */
 float app_hold_k(double since);        /* 0..1 of a hold begun then, on the same clock as the card menu's line */
 
 /* ---- the top bar ---- */
@@ -98,12 +108,14 @@ float app_hold_k(double since);        /* 0..1 of a hold begun then, on the same
 #define NAV_DISC 2
 #define NAV_HOME 3
 #define NAV_LIB 4
-typedef struct { int idx, active; int want; double swAt; Nudge nudge; Tween px, pw, pill; float pillShown; Tween cornerF[2], cornerS[2], dotK[2]; Tween setRot; float chipX[5], chipW[5]; int laidOut; } TopNav;
+#define NAV_FACE 5      /* the face of the one watching, beside Search (only with profiles: screens/whos.c) */
+typedef struct { int idx, active; int want; double swAt; Nudge nudge; Tween px, pw, pill; float pillShown; Tween cornerF[2], cornerS[2], dotK[2]; Tween setRot; float chipX[6], chipW[6]; int laidOut; } TopNav;
 extern TopNav topNav;
 void topnav_focus(void);
 void topnav_draw(void);
 void topnav_tick(float dt);
 void topnav_switch(int idx);
+void topnav_release(void); /* the focus out of the top bar, its highlight fading */
 
 /* ---- the backdrop ---- */
 void bg_set(const char *url, int delayMs, const char *alt);   /* crossfades to the picture; alt = the poster when there is no backdrop */
@@ -116,6 +128,8 @@ void app_ambient_guide(int mode);                             /* the guide takes
 unsigned int app_ambient_glass_tex(void); /* those glows, small, for glass over them (upside down, as targets are), 0 none */
 void app_ambient_draw(void);                                   /* ...and draws them over its base, once a frame */
 unsigned bg_glass_tex(float *alpha);                          /* the shown backdrop as drawn (upside down), 0 when none: the glass of the sheets */
+void bg_still(unsigned tex, float aspect, int detail);         /* a still backdrop as the pages draw theirs (a picture of a page): the picture and its shading (detail: a title page's) */
+float bg_shade_at(int detail, float u, float v);               /* that shading's darkness at (u, v) of the screen, 0..1 */
 
 /* ---- accent ---- */
 extern uint32_t ACC, ACC2, ACC3, ACC_D, ACC_FG;
@@ -125,6 +139,7 @@ void accent_scope(const char *titleId, const char *poster, const char *logo); /*
 void accent_tint_fetch(const char *id, const char *poster, const char *logo);  /* ahead of time, for the focused card */
 int  accent_dynamic(void);
 int  accent_tint_of(const char *id, const char *poster, const char *logo, uint32_t out[4]); /* a title's own accent: 1 ready, 0 being worked out */
+int  accent_tints(const char *id, const char *poster, const char *logo, uint32_t cover[4], uint32_t logoOut[4], int *ownLogo); /* both its colours (artwork, logo), whatever the setting: 1 ready, 0 asked for */
 uint32_t acc_a(float a);               /* the accent with an alpha */
 
 /* ---- the Magic Remote pointer ---- */

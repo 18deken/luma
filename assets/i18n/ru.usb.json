@@ -9,5 +9,7 @@
   "USB drive found": "Найден USB-накопитель",
   "Set up": "Настроить",
   "Restart the TV for USB": "Перезапустите ТВ для USB",
-  "Why": "Почему"
+  "Why": "Почему",
+  "USB not available": "USB недоступен",
+  "This TV doesn't give apps its USB drives, even after a restart": "ТВ не предоставляет приложениям свои USB-накопители, даже после перезапуска"
 }

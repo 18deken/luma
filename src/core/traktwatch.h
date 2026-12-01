@@ -14,6 +14,9 @@
 int      tw_on(void);                 /* connected and the setting on: the marks show */
 unsigned tw_ver(void);                /* bumps when what shows changes (a fetch, a mark hidden or shown again) */
 void     tw_tick(void);               /* once a frame: the checks */
+void     tw_check_soon(void);         /* back in front: Trakt's last activities asked now, not in up to 15 minutes */
+extern void (*tw_watchlist_hook)(void); /* called when the account's watchlist changed on Trakt (another app, the website) */
+extern int (*tw_rows_hook)(void);       /* 1 while Home has Trakt's own rows (their watchlist is worth checking for) */
 /* watched on Trakt and not hidden here (0 when tw_on is off); ids are IMDb ("tt..."), others are never on Trakt here */
 int      tw_movie(const char *id);
 int      tw_show_known(const char *id);   /* any episode of it watched on Trakt */
@@ -28,5 +31,6 @@ int      tw_cw_on(void);              /* connected and the setting on */
 int      tw_plays(const TwPlay **out); /* newest first (0 when off) */
 const TwPlay *tw_play_of(const char *id); /* a title's newest, NULL none */
 void     tw_play_drop(const char *id);  /* dismissed: each of the title's entries deleted on Trakt, gone here at once */
+void     tw_reload(void);             /* the person in use changed (profiles): theirs from their own file */
 void     tw_forget(void);             /* another connection: the account's marks and hidden ones go */
 #endif

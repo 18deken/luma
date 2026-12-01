@@ -261,15 +261,16 @@ void subs_list(const char *type, const char *vid, void (*cb)(SubEntry *, int, in
 /* ---- the addons' lists: every installed subtitles addon for this video, asked with the file's hash, size and name
    when known (/subtitles/{type}/{id}/videoHash=..&videoSize=..&filename=...json); the subtitles the stream carries first.
    The built-in list above is never mixed in. ---- */
-typedef struct { char name[64], base[512]; int from, order; } FindSrc;
+typedef struct { char name[64], base[SB_ADDON_BASE], q[SB_ADDON_Q]; int from, order; } FindSrc; /* q: the addon's query (#107) */
 struct FindQ { unsigned tok; SubQuery q; FindSrc src[16]; int nsrc, pending, nok; SubEntry *all; int n, cap; void (*cb)(SubEntry *, int, int, int, void *); void *ud; };
 static void list_parse(SubJob *j) {
-  cJSON *js = j->body && j->status == 200 ? cJSON_ParseWithLength((const char *)j->body, j->len) : NULL; const cJSON *arr = js_arr(js, "subtitles"), *s;
-  if (j->body && j->status == 200 && !js) fprintf(stderr, "[subs] %s: the answer is not JSON\n", j->fq->src[j->src].name);
+  int ok2 = j->status >= 200 && j->status < 300; const char *bb = (const char *)j->body; size_t bl = j->len; if (bb && bl >= 3 && (unsigned char)bb[0] == 0xef && (unsigned char)bb[1] == 0xbb && (unsigned char)bb[2] == 0xbf) { bb += 3; bl -= 3; } /* (any 2xx, a byte-order mark dropped: as the official apps) */
+  cJSON *js = bb && ok2 ? cJSON_ParseWithLength(bb, bl) : NULL; const cJSON *arr = js_arr(js, "subtitles"), *s;
+  if (j->body && ok2 && !js) fprintf(stderr, "[subs] %s: the answer is not JSON\n", j->fq->src[j->src].name);
   if (js) j->status = 1000; /* read */
   int n = arr ? cJSON_GetArraySize(arr) : 0; if (n > 400) n = 400; j->got = calloc(n ? n : 1, sizeof *j->got);
   char langs[64][16]; int per[64], nl = 0; const FindSrc *fs = &j->fq->src[j->src];
-  if (arr) cJSON_ArrayForEach(s, arr) { if (j->ngot >= n) break; const char *url = js_str(s, "url", NULL); if (!url || !*url || strlen(url) >= 1024) continue;
+  if (arr) cJSON_ArrayForEach(s, arr) { if (j->ngot >= n) break; const char *url = js_str(s, "url", NULL); if (!url || !*url || strlen(url) >= SB_SUB_URL) continue;
     char lang[24]; snprintf(lang, sizeof lang, "%s", js_str(s, "lang", "und")); for (char *p = lang; *p; p++) if (*p >= 'A' && *p <= 'Z') *p += 32; if (!*lang) snprintf(lang, sizeof lang, "und");
     char key[16]; subs_lang_canon(lang, key, sizeof key);
     int li = -1; for (int i = 0; i < nl; i++) if (!strcmp(langs[i], key)) li = i; if (li < 0 && nl < 64) { li = nl++; snprintf(langs[li], sizeof langs[li], "%s", key); per[li] = 0; } if (li < 0) continue;
@@ -306,12 +307,12 @@ static void *find_main(void *a) { plat_thread_background(5);
   FindQ *f = a; SubQuery *q = &f->q;
   if (!q->hash[0] && q->hashable) { double sz = q->size; char h[17]; if (subs_os_hash(q->url, &sz, h)) { snprintf(q->hash, sizeof q->hash, "%s", h); q->size = sz; } }
   if (q->hash[0]) hash_keep(q->url, q->hash, q->size);
-  char ex[600] = "", n[32]; if (q->hash[0]) addon_extra_add(ex, sizeof ex, "videoHash", q->hash);
+  char ex[1400] = "", n[32]; if (q->filename[0]) addon_extra_add(ex, sizeof ex, "filename", q->filename); /* (the official core's order: filename, videoSize, videoHash) */
   if (q->size > 0) { snprintf(n, sizeof n, "%.0f", q->size); addon_extra_add(ex, sizeof ex, "videoSize", n); }
-  if (q->filename[0]) addon_extra_add(ex, sizeof ex, "filename", q->filename);
+  if (q->hash[0]) addon_extra_add(ex, sizeof ex, "videoHash", q->hash);
   fprintf(stderr, "[subs] asking %d source(s) for %s (%s%s%s%s)\n", f->nsrc, q->type, q->hash[0] ? "hash " : "", q->size > 0 ? "size " : "", q->filename[0] ? "file name" : "", q->hash[0] || q->size > 0 || q->filename[0] ? "" : "no file facts"); /* (which facts were sent, never the file's name, hash or the title: a shared log does not say what was watched from them) */
   int ns = f->nsrc; /* f may be gone once the last request is out */
-  for (int i = 0; i < ns; i++) { SubJob *j = calloc(1, sizeof *j); char url[2400]; addon_url(url, sizeof url, f->src[i].base, "subtitles", q->type, q->vid, ex);
+  for (int i = 0; i < ns; i++) { SubJob *j = calloc(1, sizeof *j); char url[SB_ADDON_REQ + 2048]; addon_url(url, sizeof url, f->src[i].base, "subtitles", q->type, q->vid, ex); addon_q_add(url, sizeof url, f->src[i].q);
     j->url = strdup(url); j->list = 1; j->fq = f; j->src = i; job_start(j); }
   return NULL;
 }
@@ -320,7 +321,7 @@ void subs_find(const SubQuery *q, const SubEntry *own, int nown, void (*cb)(SubE
   FindQ *f = calloc(1, sizeof *f); f->q = *q; f->cb = cb; f->ud = ud;
   cJSON *a = sb_addons(); const cJSON *ad; int order = 0;
   if (a) cJSON_ArrayForEach(ad, a) { order++; if (f->nsrc >= 16 || !addon_serves_subs(ad, q->type, q->vid)) continue; FindSrc *s = &f->src[f->nsrc++];
-    snprintf(s->name, sizeof s->name, "%s", addon_name(ad)); addon_base(ad, s->base, sizeof s->base); s->from = SUB_ADDON; s->order = order; }
+    snprintf(s->name, sizeof s->name, "%s", addon_name(ad)); addon_base(ad, s->base, sizeof s->base); addon_query(ad, s->q, sizeof s->q); s->from = SUB_ADDON; s->order = order; }
   if (nown) find_add(f, own, nown);
   f->pending = f->nsrc;
   if (!f->nsrc) { find_deliver(f); return; } /* only the stream's own: final at once */

@@ -9,5 +9,7 @@
   "USB drive found": "Unidade USB encontrada",
   "Set up": "Configurar",
   "Restart the TV for USB": "Reinicie a TV para usar USB",
-  "Why": "Por quê"
+  "Why": "Por quê",
+  "USB not available": "USB indisponível",
+  "This TV doesn't give apps its USB drives, even after a restart": "Esta TV não disponibiliza as unidades USB às aplicações, mesmo depois de reiniciar"
 }

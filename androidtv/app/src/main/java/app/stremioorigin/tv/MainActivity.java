@@ -35,8 +35,24 @@ public class MainActivity extends SDLActivity {
         return new String[] {"SDL2", "curl", "main"};   /* curl is opened by name from the app: loaded first, it is found on every version */
     }
 
+    /* the app's native part (SDL_main) runs once per process: its state (threads, the GPU, the fonts, the stores) is
+       made at its start and never made twice. A new screen in a process where it already ran (Back twice, or a TV that
+       closes the app's screen on Home, then opened again: the process was still alive) started it a second time over
+       the first run's state: it gave up at once, or crashed on some TVs. Such an open starts a fresh process instead,
+       with the same request (a home-screen card's link kept); and the process ends with the screen (onDestroy) */
+    private static boolean nativeRan;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        if (nativeRan) {
+            android.util.Log.i("StremioOrigin", "[life] opened again in a process that already ran the app: a fresh process");
+            super.onCreate(savedInstanceState);
+            android.content.Intent again = new android.content.Intent(getIntent() != null ? getIntent() : new android.content.Intent());
+            again.setComponent(new android.content.ComponentName(this, MainActivity.class));
+            again.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            String card = link; if (card != null) again.putExtra("sb.cardLink", card); /* (a home-screen card's link lives in this process only: carried over) */
+            try { startActivity(again); } catch (Throwable t) { }
+            finish(); android.os.Process.killProcess(android.os.Process.myPid()); return;
+        }
         /* the last start died or gave up in its first seconds (its mark still there) and left its own log: that log on
            the screen first (StartReport), so whoever sees it can photograph it; the next open is a normal (safe) start */
         File data = new File(getFilesDir(), "data"); data.mkdirs();
@@ -47,13 +63,15 @@ public class MainActivity extends SDLActivity {
                 super.onCreate(savedInstanceState);
                 startActivity(new android.content.Intent(this, StartReport.class));
                 finish(); return; } }
-        startFile = last; last.delete();
+        startFile = last; last.delete(); nativeRan = true; /* (from here the native part starts with this screen) */
+        { android.content.Intent in = getIntent(); String card = in != null && savedInstanceState == null && (in.getFlags() & android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 ? in.getStringExtra("sb.cardLink") : null; /* (from recents: the task's first intent again, its card played already) */
+          if (in != null) in.removeExtra("sb.cardLink"); if (card != null && card.startsWith("stremio:")) link = card; } /* (a card pressed as the last process ended: played here, once) */
         try { FileOutputStream o = new FileOutputStream(mark); o.write("java\n".getBytes("UTF-8")); o.close(); } catch (Throwable e) { }
         startLog("[java] open " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " · " + appVersion(this));
         startLog("[java] " + Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ") · " + Build.DISPLAY);
         startLog("[java] ABIs " + java.util.Arrays.toString(Build.SUPPORTED_ABIS) + " · libraries " + getApplicationInfo().nativeLibraryDir);
         self = this;
-        crashWatch(this);
+        crashWatch(this); freezeWatch(this); netWatch(this); powerWatch(this); audioWatch(this);
         /* development: the app's test settings as the TV build takes them from its environment
            (adb shell am start -n app.stremioorigin.tv/.MainActivity --es env "SB_MEMMB=512;SB_SKIP_LOGIN=1") */
         /* only in a debug build or a test build made with SB_DEVHOOKS=1: a published APK takes no settings from whoever
@@ -61,6 +79,11 @@ public class MainActivity extends SDLActivity {
         boolean hooks = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 || getResources().getBoolean(R.bool.dev_hooks);
         String env = hooks && getIntent() != null ? getIntent().getStringExtra("env") : null;
         if (env != null) for (String kv : env.split(";")) { int i = kv.indexOf('='); if (i > 0) try { android.system.Os.setenv(kv.substring(0, i).trim(), kv.substring(i + 1), true); } catch (Throwable e) { } }
+        /* test builds only (the same gate): a Java crash, or Android's own thread held 14 s, 20 s after the start, for the
+           crash reports' Java path (SB_JAVA_CRASH_TEST / SB_JAVA_FREEZE_TEST; the message carries what the scrub takes out) */
+        if (hooks) { android.os.Handler th = new android.os.Handler(android.os.Looper.getMainLooper());
+            if (android.system.Os.getenv("SB_JAVA_CRASH_TEST") != null) th.postDelayed(() -> { throw new IllegalStateException("SB_JAVA_CRASH_TEST on purpose: https://example.invalid/x?token=abc123def456ghi789jkl012 me@example.com 10.0.0.1"); }, 20000);
+            if (android.system.Os.getenv("SB_JAVA_FREEZE_TEST") != null) th.postDelayed(() -> { log("[test] SB_JAVA_FREEZE_TEST: Android's own thread held 14 s on purpose"); android.os.SystemClock.sleep(14000); }, 20000); }
         copyAssets();
         writeVersion();
         linkFonts();
@@ -289,7 +312,10 @@ public class MainActivity extends SDLActivity {
         VideoPlane.release();
         if (mcLock != null) try { mcLock.release(); } catch (Throwable e) { }
         if (self == this) self = null;
-        super.onDestroy();
+        super.onDestroy();   /* (SDL asks its native part to end and waits for it: the stores are written by then) */
+        /* the screen gone after the native part ran (Back twice, or the TV closing it): the process ends with it, so the
+           next open is a clean start. (Not for the start report's pass-through screen: the native part never ran there) */
+        if (nativeRan && !isChangingConfigurations()) { android.util.Log.i("StremioOrigin", "[life] the app's screen closed: the process ends with it"); HomeRows.drain(3000); android.os.Process.killProcess(android.os.Process.myPid()); }
     }
 
     /* ---- the remote: the keys the app uses go to it first (Back never closes the app behind its back; the colour and
@@ -341,25 +367,157 @@ public class MainActivity extends SDLActivity {
     }
 
     /* a Java crash: its kind and where, straight into the kept log (data/applog.log, as the app writes it: the next
-       Share logs shows it under "the last crash"), then Android's own handling. No message: it may hold an address */
+       Share logs shows it under "the last crash"), then Android's own handling. The message only scrubbed (oneLine) */
     private static boolean crashWatched;
+    /* a crash of Java's, and a freeze, in the kept log (data/applog.log) in the crash reports' own form (core/crashrep.c):
+       a timed line, then "[crash] java <class>: <message>" (or "[crash] freeze <what>") and its "[crash] ..." lines right
+       after it, untimed; the next start finds the record and, where the viewer agreed, sends it */
+    private static final Object crashLock = new Object();
+    static void crashRecord(Context c, String head, String record) {
+        synchronized (crashLock) {
+            java.text.SimpleDateFormat d = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT); d.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            String text = "\n" + d.format(new java.util.Date()) + " " + head + "\n" + record;
+            try (FileOutputStream o = new FileOutputStream(new File(c.getFilesDir(), "data/applog.log"), true)) { o.write(text.getBytes("UTF-8")); } catch (Throwable ignored) { }
+            File sf = startFile; if (sf != null) try (FileOutputStream so = new FileOutputStream(sf, true)) { so.write(text.getBytes("UTF-8")); } catch (Throwable ignored) { }
+        }
+    }
+    /* a message on one line, with what may be private taken out first (the record goes past the log's own scrub, and
+       crash lines are never scrubbed again): links of any kind, e-mail addresses, IP addresses, long tokens */
+    private static final java.util.regex.Pattern[] SCRUB = {
+        java.util.regex.Pattern.compile("(?i)\\b(?:[a-z][a-z0-9+.-]{1,15}://|magnet:|www\\.)\\S+"),
+        java.util.regex.Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),
+        java.util.regex.Pattern.compile("\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?\\b|\\b(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}\\b|\\b[0-9a-fA-F]{1,4}::(?:[0-9a-fA-F]{1,4}:?){1,7}|::(?:ffff:)?[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*"),
+        java.util.regex.Pattern.compile("(?=[A-Za-z_=+/-]*[0-9])[A-Za-z0-9_=+/-]{24,}") }; /* (a token has a digit: long class names stay) */
+    private static final String[] SCRUB_AS = { "<link>", "<email>", "<ip>", "<token>" };
+    static String scrubbed(String m) { for (int i = 0; i < SCRUB.length; i++) m = SCRUB[i].matcher(m).replaceAll(SCRUB_AS[i]); return m; }
+    private static String oneLine(String m) { if (m == null) return ""; m = scrubbed(m.replace('\n', ' ').replace('\r', ' ')); return m.length() > 200 ? m.substring(0, 200) : m; }
     static void crashWatch(Context c) {
         if (crashWatched) return; crashWatched = true;
-        final File f = new File(c.getFilesDir(), "data/applog.log");
+        final Context app = c.getApplicationContext();
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
-            try (FileOutputStream o = new FileOutputStream(f, true)) {
-                java.text.SimpleDateFormat d = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT); d.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
-                String ts = d.format(new java.util.Date()); StringBuilder b = new StringBuilder();
-                b.append('\n').append(ts).append(" [crash] java ").append(e.getClass().getName()).append(" on the thread ").append(t.getName().replaceAll("[^A-Za-z0-9 _-]", "")).append('\n');
+            try {
+                StringBuilder b = new StringBuilder();
+                b.append("[crash] java ").append(e.getClass().getName()).append(": ").append(oneLine(e.getMessage())).append('\n');
                 int n = 0; for (Throwable x = e; x != null && n < 14; x = x.getCause()) {
-                    if (x != e) b.append(ts).append(" [crash] caused by ").append(x.getClass().getName()).append('\n');
-                    for (StackTraceElement el : x.getStackTrace()) { if (n++ >= 14) break; b.append(ts).append(" [crash] at ").append(el.getClassName()).append('.').append(el.getMethodName()).append(':').append(el.getLineNumber()).append('\n'); } }
-                b.append(ts).append(" [crash] end\n"); o.write(b.toString().getBytes("UTF-8"));
-                File sf = startFile; if (sf != null) try (FileOutputStream so = new FileOutputStream(sf, true)) { so.write(b.toString().getBytes("UTF-8")); } catch (Throwable ignored) { }
+                    if (x != e) b.append("[crash] caused by ").append(x.getClass().getName()).append(": ").append(oneLine(x.getMessage())).append('\n');
+                    for (StackTraceElement el : x.getStackTrace()) { if (n++ >= 14) break; b.append("[crash] at ").append(el.getClassName()).append('.').append(el.getMethodName()).append(':').append(el.getLineNumber()).append('\n'); } }
+                crashRecord(app, "[life] Java crashed on the thread " + t.getName().replaceAll("[^A-Za-z0-9 _-]", ""), b.toString());
             } catch (Throwable ignored) { }
             if (prev != null) prev.uncaughtException(t, e); else System.exit(2);
         });
+    }
+
+    /* ---- a freeze of Android's own thread (its input and screens), watched while the app is in front, told once a
+       process ("[crash] freeze android ui"): the app's own loop is core/applog.c's watchdog ("[crash] freeze main") ---- */
+    private static volatile long uiAt; private static boolean watching;
+    static void freezeWatch(final Context c) {
+        if (watching) return; watching = true;
+        final Context app = c.getApplicationContext(); final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+        Thread w = new Thread(() -> {
+            boolean uiSaid = false; boolean wasFront = false;
+            while (true) {
+                try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                long now = android.os.SystemClock.uptimeMillis(); boolean front = inFront;
+                if (!front) { wasFront = false; continue; }
+                if (!wasFront) { wasFront = true; uiAt = now; } /* (just in front: the count starts again) */
+                ui.post(() -> uiAt = android.os.SystemClock.uptimeMillis());
+                if (!uiSaid && now - uiAt > 10000) { uiSaid = true; crashRecord(app, "[life] Android's own thread did not answer for " + (now - uiAt) / 1000 + " s", "[crash] freeze android ui\n"); }
+                /* (the app's own loop: core/applog.c's watchdog writes where it is stuck, "[crash] freeze main") */
+            }
+        }, "freeze-watch");
+        w.setDaemon(true); w.start();
+    }
+
+    /* ---- the network, for crash reports' context: "[ctx] net <ethernet|wifi|none>, <online|no internet>", told at the
+       start (plat_atv.c asks for it once the kept log is open) and on each change ---- */
+    /* a remote connected now has the red and green keys (the top bar's marks point at them only then) */
+    static boolean colorKeys() {
+        try { for (int id : android.view.InputDevice.getDeviceIds()) { android.view.InputDevice d = android.view.InputDevice.getDevice(id); if (d == null || d.isVirtual()) continue;
+                boolean[] k = d.hasKeys(KeyEvent.KEYCODE_PROG_RED, KeyEvent.KEYCODE_PROG_GREEN); if (k.length == 2 && k[0] && k[1]) return true; } } catch (Throwable t) { }
+        return false;
+    }
+    static String netLine(Context c) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n = Build.VERSION.SDK_INT >= 23 ? cm.getActiveNetwork() : null;
+            android.net.NetworkCapabilities nc = n != null ? cm.getNetworkCapabilities(n) : null;
+            if (nc == null) { android.net.NetworkInfo ni = cm.getActiveNetworkInfo(); if (ni == null || !ni.isConnected()) return "none, no internet";
+                return (ni.getType() == android.net.ConnectivityManager.TYPE_ETHERNET ? "ethernet" : ni.getType() == android.net.ConnectivityManager.TYPE_WIFI ? "wifi" : "other") + ", online"; }
+            String kind = nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "ethernet" : nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "wifi" : "other";
+            boolean ok = Build.VERSION.SDK_INT >= 23 ? nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) : nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            return kind + ", " + (ok ? "online" : "no internet");
+        } catch (Throwable t) { return ""; }
+    }
+    /* ---- the sound's way out, for the reports' "[ctx] audio" line (LG's words, so the map lines up): "out <route>
+       (type <n>), digital <auto|never|always|manual|?>, passthrough <yes|no|?>, passes DTS, AC3...". The route is the
+       output Android uses now (HDMI, its ARC/eARC, optical, Bluetooth, the box's own); what passes is what the HDMI sink
+       says it takes undecoded (Media3's AudioCapabilities). No device names: types only. Told at the start (info 13)
+       and on a change (a device in or out, the HDMI sink's formats): the core writes it only when it differs */
+    static String audioLine(Context c) {
+        String route = "?", raw = "?";
+        if (Build.VERSION.SDK_INT >= 23) try {
+            android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            int[] pri = { 29, 10, 9, 13, 8, 22, 11, 3, 4, 2 };   /* eARC, ARC, HDMI, optical, Bluetooth, USB headset, USB, wired, wired, the box's speaker */
+            String[] nm = { "hdmi earc", "hdmi arc", "hdmi", "optical", "bluetooth", "usb", "usb", "wired", "wired", "speaker" };
+            android.media.AudioDeviceInfo[] ds = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS); int best = pri.length;
+            for (android.media.AudioDeviceInfo d : ds) for (int i = 0; i < best; i++) if (d.getType() == pri[i]) { best = i; break; }
+            if (best < pri.length) { route = nm[best]; raw = "type " + pri[best]; } else if (ds.length > 0) { route = "other"; raw = "type " + ds[0].getType(); }
+        } catch (Throwable t) { }
+        String dig = "?";
+        try { int v = android.provider.Settings.Global.getInt(c.getContentResolver(), "encoded_surround_output", -1); dig = v == 0 ? "auto" : v == 1 ? "never" : v == 2 ? "always" : v == 3 ? "manual" : "?"; } catch (Throwable t) { }
+        StringBuilder pass = new StringBuilder(); String pt = "?";
+        try {
+            @SuppressWarnings("deprecation") androidx.media3.exoplayer.audio.AudioCapabilities ac = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(c);
+            int[] enc = { androidx.media3.common.C.ENCODING_DTS, androidx.media3.common.C.ENCODING_DTS_HD, androidx.media3.common.C.ENCODING_AC3, androidx.media3.common.C.ENCODING_E_AC3, androidx.media3.common.C.ENCODING_DOLBY_TRUEHD, androidx.media3.common.C.ENCODING_E_AC3_JOC };
+            String[] en = { "DTS", "DTS-HD", "AC3", "E-AC3", "TrueHD", "Atmos" };
+            for (int i = 0; i < enc.length; i++) if (ac.supportsEncoding(enc[i])) pass.append(pass.length() > 0 ? ", " : "").append(en[i]);
+            pt = pass.length() > 0 ? "yes" : "no";
+        } catch (Throwable t) { }
+        return "out " + route + " (" + raw + "), digital " + dig + ", passthrough " + pt + (pass.length() > 0 ? ", passes " + pass : "");
+    }
+    static native boolean nativeAudio(String line);
+    private static boolean audioWatched;
+    static void audioWatch(final Context c) {
+        if (audioWatched) return; audioWatched = true; final Context app = c.getApplicationContext();
+        final Runnable tell = () -> { try { nativeAudio(audioLine(app)); } catch (Throwable t) { } };
+        if (Build.VERSION.SDK_INT >= 23) try {
+            ((android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE)).registerAudioDeviceCallback(new android.media.AudioDeviceCallback() {
+                @Override public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] a) { tell.run(); }
+                @Override public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] a) { tell.run(); }
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (Throwable t) { }
+        try { reg(app, new android.content.BroadcastReceiver() { @Override public void onReceive(Context x, android.content.Intent i) { tell.run(); } },
+                  new android.content.IntentFilter(android.media.AudioManager.ACTION_HDMI_AUDIO_PLUG), true); } catch (Throwable t) { }
+    }
+
+    private static boolean netWatched; private static String netSaid = "";
+    static void netWatch(final Context c) {
+        if (netWatched) return; netWatched = true; final Context app = c.getApplicationContext();
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            cm.registerNetworkCallback(new android.net.NetworkRequest.Builder().build(), new android.net.ConnectivityManager.NetworkCallback() {
+                private void tell() { String l = netLine(app); synchronized (MainActivity.class) { if (netSaid.isEmpty() || l.isEmpty() || l.equals(netSaid)) return; netSaid = l; } boolean told = false; try { told = nativeNet(l); } catch (Throwable t) { } if (!told) log("[ctx] net " + l); } /* (the core keeps it for Share logs' network line: crashrep_set_net, plat_atv.c) */ /* (before the start's own line, plat_atv.c: nothing; after it, each change) */
+                @Override public void onAvailable(android.net.Network n) { tell(); }
+                @Override public void onLost(android.net.Network n) { tell(); }
+                @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities nc) { tell(); }
+            });
+        } catch (Throwable t) { }
+    }
+
+    /* the screen going off and on (the box asleep, the TV switched off through HDMI-CEC): "[life] power: ..." in the log
+       (plat_atv.c nativePower), so a session ended with the screen off is never reported as a kill or a freeze */
+    static native void nativePower(boolean on);
+    static native boolean nativeNet(String line);
+    private static boolean powerWatched;
+    static void powerWatch(final Context c) {
+        if (powerWatched) return; powerWatched = true;
+        try {
+            android.content.IntentFilter f = new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF); f.addAction(android.content.Intent.ACTION_SCREEN_ON);
+            reg(c.getApplicationContext(), new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context x, android.content.Intent i) { boolean on = android.content.Intent.ACTION_SCREEN_ON.equals(i.getAction()); try { nativePower(on); } catch (Throwable t) { } }
+            }, f, true);
+        } catch (Throwable t) { }
     }
 
     /* how the last session ended, as Android 11 and up keep it: the system ending it for memory, a crash, not answering */
@@ -390,6 +548,9 @@ public class MainActivity extends SDLActivity {
                 case 8: return "";   /* no MAC: the phone never wakes the box, it only opens the app when both are on */
                 case 9: return castExtra(a);
                 case 10: return lastExit(a);
+                case 11: { String l = netLine(a); synchronized (MainActivity.class) { netSaid = l; } return l; }
+                case 12: return colorKeys() ? "1" : "0";
+                case 13: return audioLine(a);
             }
         } catch (Throwable e) { MainActivity.log("info " + what + ": " + e); }
         return "";

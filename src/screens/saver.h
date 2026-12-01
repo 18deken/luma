@@ -7,4 +7,6 @@ int  saver_on(void);        /* showing (keys wake it) */
 int  saver_covers(void);    /* fully in: the page under it need not be drawn */
 void saver_draw(void);      /* over everything (also while it fades away) */
 void saver_stop(void);
+void saver_stop_for(const char *why); /* it ends, the log saying why (a key, the phone, a film playing again) */
+void saver_preview(void);   /* starts it now (Appearance › Screensaver › Preview now) */
 #endif

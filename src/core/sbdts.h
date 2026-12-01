@@ -54,4 +54,31 @@ typedef struct {
   int   (*frame)(void *dec, const unsigned char *data, int len, int w, int h, unsigned char *rgb, int *srcW, int *srcH, float *dar, int *dark);
   void  (*close)(void *dec);
 } sbd_prev_api;
+
+/* Picture subtitles, optional: only a library built with its subtitle decoders has it (looked up as "sbd_sub_get";
+   absent: the app draws no picture subtitles of its own). One packet in (a Matroska block, decompressed), the picture
+   it leaves on screen out, as RGBA rectangles on the track's own canvas. Not thread-safe per decoder: one caller per
+   handle (the app's subtitle thread, never the drawing one). */
+#define SBD_SUB_VERSION 1
+#define SBD_SUB_MAXR 16                 /* rectangles kept per picture (more: the rest dropped, said in the result) */
+#define SBD_SUB_MAXBYTES (8 << 20)      /* the RGBA of one picture at most (more: none, the packet counts as bad) */
+typedef struct { int x, y, w, h; unsigned char *rgba; } sbd_sub_rect;  /* w*h*4 bytes, straight alpha, on the canvas */
+typedef struct {
+  int n, dropped;                  /* rectangles (0: the screen cleared), and those over SBD_SUB_MAXR left out */
+  int cw, ch;                      /* the canvas the rectangles sit on (the video frame the subtitles were made for) */
+  double start, end;               /* seconds after the packet's own time; end < 0: until the next picture */
+  sbd_sub_rect r[SBD_SUB_MAXR];
+} sbd_sub_frame;
+typedef struct {
+  int   (*api)(void);
+  /* codecId as Matroska names it: "S_HDMV/PGS", "S_VOBSUB", "S_DVBSUB"; extra: the track's CodecPrivate (VobSub: its
+     .idx text with the palette and size; DVB: its page ids). NULL: not one it decodes, or no memory */
+  void *(*open)(const char *codecId, const unsigned char *extra, int extraLen);
+  /* one packet: 1 a picture (out filled, sbd_sub_free_frame after), 0 none from this packet (a part of a set), < 0 a
+     bad packet (skipped: the decoder can take the next one) */
+  int   (*decode)(void *dec, const unsigned char *data, int len, sbd_sub_frame *out);
+  void  (*free_frame)(sbd_sub_frame *f);
+  void  (*flush)(void *dec);       /* forget every earlier packet (a seek, or a chain decoded again from its start) */
+  void  (*close)(void *dec);
+} sbd_sub_api;
 #endif

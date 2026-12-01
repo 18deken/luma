@@ -4,7 +4,7 @@
 #   tools/build-engine.sh mac    -> build/mac/libsbengine.dylib    (the Mac preview)
 #   tools/build-engine.sh atv-arm64 -> build/atv-arm64-v8a/libsbengine.so    (Android TV, NDK, API 21, libc++ inside)
 #   tools/build-engine.sh atv-armv7 -> build/atv-armeabi-v7a/libsbengine.so
-# Engine: github.com/NuvioMedia/nuvio-engine (GPL-3.0) at a pinned commit, libtorrent 2.0.12, Boost
+# Engine: the torrent engine (its source and licence in the README's Credits) at a pinned commit, libtorrent 2.0.12, Boost
 # 1.86, plus tools/engine/engine.patch (streaming window that frees far pieces from flash, live rate
 # limits, verified pieces served from disk in 256 KB reads, no UPnP/NAT-PMP, a window that scales down to
 # 24 MB and can change while playing, libtorrent settings by name, payload deleted with its torrent). No OpenSSL: peer encryption works,

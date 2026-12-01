@@ -5,6 +5,7 @@
 #include "core/stremio.h"
 #include "core/i18n.h"
 #include "core/json.h"
+#include "core/profiles.h"
 #include "cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@ static double mono(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t)
    another account signed in disconnects it, as does signing out (sb_forget_local); a file from before has none and is
    taken by the account signed in */
 static struct { int inited, state, refreshing; char client[80], access[160], refresh[160], user[96], acct[64], path[1200]; long long expires; double retryAt, acctAt; } A;
+static unsigned AG; /* bumps when the person changes (profiles): an answer for the one before is dropped */
 static void auth_save(void) {
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "client", A.client); cJSON_AddStringToObject(o, "access", A.access); cJSON_AddStringToObject(o, "refresh", A.refresh);
   cJSON_AddNumberToObject(o, "expires", (double)A.expires); cJSON_AddStringToObject(o, "user", A.user); cJSON_AddStringToObject(o, "acct", A.acct); cJSON_AddBoolToObject(o, "relink", A.state == TRAKT_RELINK);
@@ -52,30 +54,44 @@ static void post(const char *url, cJSON *body, int bearer, NetCb cb, void *ud) {
   net_post_hdr_t(url, s ? s : "{}", "application/json", h, 20000, cb, ud); free(s);
 }
 static void on_user(int st, const unsigned char *b, size_t n, void *ud) {
-  (void)n; (void)ud; cJSON *j = st == 200 ? net_json(b) : NULL; const char *u = js_str(js_obj(j, "user"), "username", "");
+  (void)n; if ((unsigned)(uintptr_t)ud != AG) return; cJSON *j = st == 200 ? net_json(b) : NULL; const char *u = js_str(js_obj(j, "user"), "username", "");
   if (*u && A.state == TRAKT_LINKED) { snprintf(A.user, sizeof A.user, "%s", u); auth_save(); fprintf(stderr, "[trakt] connected, its name known\n"); } /* (never the account's name: the log may be shared) */
   net_json_free(j);
 }
-static void ask_user(void) { char h[512]; headers(h, sizeof h, 1); net_get_hdr(API "/users/settings", h, on_user, NULL); }
+static void ask_user(void) { char h[512]; headers(h, sizeof h, 1); net_get_hdr(API "/users/settings", h, on_user, (void *)(uintptr_t)AG); }
 /* the account's card (Settings > Log out): its name, VIP, when it joined, and what it has watched; asked when the card
    shows, at most every 10 minutes, kept in memory only */
 static TraktProfile PR; static double prAt = -1e9;
 const TraktProfile *scrobble_profile(void) { return &PR; }
 static void on_prof_user(int st, const unsigned char *b, size_t n, void *ud) {
+  if ((unsigned)(uintptr_t)ud != AG) return; /* (the person before's) */
   (void)n; (void)ud; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *u = js_obj(j, "user");
   if (u) { snprintf(PR.user, sizeof PR.user, "%s", js_str(u, "username", "")); snprintf(PR.name, sizeof PR.name, "%s", js_str(u, "name", "")); PR.vip = js_bool(u, "vip", 0) || js_bool(u, "vip_ep", 0);
     snprintf(PR.joined, sizeof PR.joined, "%.10s", js_str(u, "joined_at", "")); PR.haveUser = 1; }
   net_json_free(j); }
 static void on_prof_stats(int st, const unsigned char *b, size_t n, void *ud) {
+  if ((unsigned)(uintptr_t)ud != AG) return; /* (the person before's) */
   (void)n; (void)ud; cJSON *j = st == 200 ? net_json(b) : NULL;
   if (j) { const cJSON *m = js_obj(j, "movies"), *e = js_obj(j, "episodes"); PR.movies = (int)js_num(m, "watched", 0); PR.episodes = (int)js_num(e, "watched", 0); PR.minutes = (long)(js_num(m, "minutes", 0) + js_num(e, "minutes", 0)); PR.haveStats = 1; }
   net_json_free(j); }
 void scrobble_profile_ask(void) {
   if (A.state != TRAKT_LINKED || !A.access[0]) { if (A.state != TRAKT_LINKED) memset(&PR, 0, sizeof PR); return; }
   if (mono() - prAt < 600) return; prAt = mono(); char h[512]; headers(h, sizeof h, 1);
-  net_get_hdr(API "/users/settings", h, on_prof_user, NULL); net_get_hdr(API "/users/me/stats", h, on_prof_stats, NULL); }
+  net_get_hdr(API "/users/settings", h, on_prof_user, (void *)(uintptr_t)AG); net_get_hdr(API "/users/me/stats", h, on_prof_stats, (void *)(uintptr_t)AG); }
+typedef struct { unsigned g; char path[1200]; } RefCtx;
+/* a renewal that comes back once another person is in use: it still belongs to the one who asked (a refresh token works
+   once), so their own file takes the new tokens */
+static void refresh_to_file(const char *path, const cJSON *j) {
+  FILE *f = fopen(path, "rb"); if (!f) return; char buf[2048]; size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f); cJSON *o = cJSON_Parse(buf); if (!o) return;
+  double cr = js_num(j, "created_at", 0), ex = js_num(j, "expires_in", 7 * 86400.0);
+  cJSON_ReplaceItemInObject(o, "access", cJSON_CreateString(js_str(j, "access_token", ""))); cJSON_ReplaceItemInObject(o, "refresh", cJSON_CreateString(js_str(j, "refresh_token", "")));
+  cJSON_ReplaceItemInObject(o, "expires", cJSON_CreateNumber((cr > 0 ? cr : (double)time(NULL)) + ex));
+  char *s = cJSON_PrintUnformatted(o); cJSON_Delete(o); if (!s) return; char tmp[1300]; snprintf(tmp, sizeof tmp, "%s.tmp", path); FILE *w = fopen(tmp, "wb");
+  if (w) { size_t L = strlen(s), k = fwrite(s, 1, L, w); fclose(w); if (k == L) rename(tmp, path); else remove(tmp); } free(s); }
 static void on_refresh(int st, const unsigned char *b, size_t n, void *ud) {
-  (void)n; (void)ud; A.refreshing = 0; cJSON *j = st == 200 ? net_json(b) : NULL;
+  RefCtx *rc = ud; unsigned g = rc ? rc->g : AG;
+  if (g != AG) { cJSON *j = st == 200 ? net_json(b) : NULL; if (j && *js_str(j, "access_token", "")) refresh_to_file(rc->path, j); net_json_free(j); free(rc); return; }
+  free(rc); (void)n; A.refreshing = 0; cJSON *j = st == 200 ? net_json(b) : NULL;
   if (j && *js_str(j, "access_token", "")) { take_tokens(j); fprintf(stderr, "[trakt] access renewed\n"); }
   else if (st == 400 || st == 401 || st == 403) { A.state = TRAKT_RELINK; auth_save(); fprintf(stderr, "[trakt] the access could not be renewed (%d): connect again\n", st); } /* (the refresh token is spent or revoked) */
   else { A.retryAt = mono() + 600; fprintf(stderr, "[trakt] renewing failed (%d): tried again later\n", st); }
@@ -85,11 +101,11 @@ static void refresh_now(void) {
   if (A.refreshing || !A.refresh[0]) return; A.refreshing = 1;
   cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "refresh_token", A.refresh); cJSON_AddStringToObject(o, "client_id", A.client);
   cJSON_AddStringToObject(o, "redirect_uri", "urn:ietf:wg:oauth:2.0:oob"); cJSON_AddStringToObject(o, "grant_type", "refresh_token");
-  post(AUTH "/oauth/token", o, 0, on_refresh, NULL);
+  RefCtx *rc = malloc(sizeof *rc); if (rc) { rc->g = AG; snprintf(rc->path, sizeof rc->path, "%s", A.path); } post(AUTH "/oauth/token", o, 0, on_refresh, rc);
 }
 static int due(void) { return A.state == TRAKT_LINKED && A.expires - (long long)time(NULL) < 2 * 86400; } /* two days before it ends */
 void scrobble_init(void) {
-  if (A.inited) return; A.inited = 1; snprintf(A.path, sizeof A.path, "%s/trakt.auth", store_data_dir());
+  if (A.inited) return; A.inited = 1; { char nm[200]; profiles_person_file("trakt.auth", nm, sizeof nm); snprintf(A.path, sizeof A.path, "%s/%s", store_data_dir(), nm); } /* (the person in use: main keeps trakt.auth) */
   FILE *f = fopen(A.path, "rb"); if (!f) return;
   char buf[2048]; size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f); cJSON *j = cJSON_Parse(buf); if (!j) return;
   snprintf(A.client, sizeof A.client, "%s", js_str(j, "client", "")); snprintf(A.access, sizeof A.access, "%s", js_str(j, "access", "")); snprintf(A.refresh, sizeof A.refresh, "%s", js_str(j, "refresh", ""));
@@ -106,6 +122,8 @@ int scrobble_on(void) { return scrobble_state() == TRAKT_LINKED && strcmp(store_
 
 /* ---- connecting with a device code ---- */
 static struct { int on, busy, done, over; unsigned tok; char device[160], code[24], url[160], err[160]; double interval, until, nextAt; void (*cb)(int, void *); void *ud; } L;
+/* the person in use changed (profiles): their own link read; what was on its way for the one before is dropped */
+void scrobble_reload(void) { AG++; memset(&A, 0, sizeof A); memset(&L, 0, sizeof L); memset(&PR, 0, sizeof PR); prAt = -1e9; scrobble_init(); }
 static void on_code(int st, const unsigned char *b, size_t n, void *ud) {
   (void)n; if ((unsigned)(uintptr_t)ud != L.tok || !L.on) return; cJSON *j = st == 200 ? net_json(b) : NULL;
   const char *dc = js_str(j, "device_code", ""), *uc = js_str(j, "user_code", "");

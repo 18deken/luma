@@ -185,9 +185,22 @@ int plat_panel_lines(void) {
 #include <pthread.h>
 #include <ctype.h>
 static char wbrand[16]; static volatile int wbrandDone;
+/* the model's year from LG's codes (0 when not sure): OLED65C5.. (the digit after the series letters: 1-7 = 2021-27,
+   8 / 9 = 2018 / 19), and for the LED lines the letter LG gives each year (UA / QNED..A / NANO..A 2025, UT / ..T 2024,
+   UR / ..R 2023, UQ / ..Q 2022, UP / ..P 2021) */
+static volatile int wyear;
+static int letter_year(char c) { return c == 'A' ? 2025 : c == 'T' ? 2024 : c == 'R' ? 2023 : c == 'Q' ? 2022 : c == 'P' ? 2021 : 0; }
+static int model_year(const char *m) {
+  if (!strncmp(m, "OLED", 4)) { const char *p = m + 4; while (isdigit((unsigned char)*p)) p++; int nl = 0; while (isalpha((unsigned char)*p) && nl < 3) { p++; nl++; }
+    if (!nl || !isdigit((unsigned char)*p)) return 0; int d = *p - '0'; return d >= 1 && d <= 7 ? 2020 + d : d == 8 ? 2018 : d == 9 ? 2019 : 0; }
+  const char *q = strstr(m, "QNED"); if (!q) q = strstr(m, "NANO");
+  if (q) { q += 4; if (isdigit((unsigned char)q[0]) && isdigit((unsigned char)q[1])) return letter_year(q[2]); return 0; }
+  const char *p = m; while (isdigit((unsigned char)*p)) p++; if (p > m && p[0] == 'U') return letter_year(p[1]);
+  return 0; }
 static void *wbrand_ask(void *a) { (void)a;
   char *r = plat_luna_call("luna://com.webos.service.tv.systemproperty/getSystemInfo", "{\"keys\":[\"modelName\"]}", 4000); char model[64] = "";
   const char *m = r ? strstr(r, "\"modelName\"") : NULL; if (m && (m = strchr(m + 11, ':')) && (m = strchr(m, '"'))) { m++; size_t k = 0; while (*m && *m != '"' && k + 1 < sizeof model) model[k++] = (char)toupper((unsigned char)*m++); model[k] = 0; }
   const char *b = !strncmp(model, "OLED", 4) ? "OLED" : strstr(model, "QNED") ? "QNED" : strstr(model, "NANO") ? "NanoCell" : "";
-  snprintf(wbrand, sizeof wbrand, "%s", b); fprintf(stderr, "[brand] model \"%s\": %s\n", model, *b ? b : "the plain LG lines"); free(r); wbrandDone = 1; return NULL; }
+  snprintf(wbrand, sizeof wbrand, "%s", b); wyear = model_year(model); fprintf(stderr, "[brand] model \"%s\": %s%s\n", model, *b ? b : "the plain LG lines", wyear ? "" : ", its year unknown"); if (wyear) fprintf(stderr, "[brand] a %d set\n", wyear); free(r); wbrandDone = 1; return NULL; }
 const char *plat_wait_brand(void) { static int asked; if (!asked) { asked = 1; pthread_t t; if (!pthread_create(&t, NULL, wbrand_ask, NULL)) pthread_detach(t); } return wbrandDone ? wbrand : ""; }
+int plat_tv_year(void) { plat_wait_brand(); return wbrandDone ? wyear : 0; } /* (#43: asked with the brand, in the background; 0 until it answers) */

@@ -113,7 +113,10 @@ static GLuint halo_tex(void) { static GLuint t; if (t) return t; enum { N = 128 
 static GLuint glow_tex(void) { static GLuint t; if (t) return t; enum { N = 128 }; static unsigned char px[N * N];
   for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { float dx = (x + .5f) / N * 2 - 1, dy = (y + .5f) / N * 2 - 1, d2 = dx * dx + dy * dy; float a = d2 < 1 ? expf(-d2 * 3.2f) * (1 - d2) : 0; px[y * N + x] = (unsigned char)(a * 255 + 0.5f); }
   t = gfx_tex_create(px, N, N, 1, 1); return t; }
+static int flushNext;
+void lpk_flush(void) { flushNext = 1; }
 void lpk_draw(const char *id, const char *logo, float x, float y, float W, float H, float R, float a, uint32_t top, uint32_t bot) {
+  int flush = flushNext; flushNext = 0; /* (flush: the box is a part of a larger card, Unfold's unit, whose art is under it: no light, shadow, base, logo or edge of its own, nothing outside the card; the picture alone comes through) */
   if (a <= 0.003f) return; double now = app_now(); boxR = R; /* (handed to the player: its light and shadow stay in the page, the player's window takes the box's place, see below) */
   /* the box stays black while a channel's picture is on its way (the last one faded into it, the next fades out of
      it); the channel's logo and colours come only when it is taking long (1.2 s) or nothing plays */
@@ -134,7 +137,7 @@ void lpk_draw(const char *id, const char *logo, float x, float y, float W, float
     float sp = seeded ? fminf(1, app_dt() * 3.5f) : 1; seeded = 1;
     for (int i = 0; i < 4; i++) { float t[3] = { (float)((e[i] >> 16) & 255), (float)((e[i] >> 8) & 255), (float)(e[i] & 255) }; for (int c = 0; c < 3; c++) cur[i][c] += (t[c] - cur[i][c]) * sp; }
     float gk = a * v * (have ? 1.0f : 0.45f), cx = x + W / 2, cy = y + H / 2; /* (only with the picture up: never a logo's colour on trust) */
-    if (gk > 0.003f) { GLuint gt = halo_tex(); float avg[3]; for (int c = 0; c < 3; c++) avg[c] = (cur[0][c] + cur[1][c] + cur[2][c] + cur[3][c]) / 4;
+    if (gk > 0.003f && !flush) { GLuint gt = halo_tex(); float avg[3]; for (int c = 0; c < 3; c++) avg[c] = (cur[0][c] + cur[1][c] + cur[2][c] + cur[3][c]) / 4;
       /* the light round it: one soft halo of the box's own shape in the picture's colour (a picture of it, its corners
          and edges stretched apart: smooth everywhere), and each edge's colour a touch where it is */
       const float P = 54, TB = 40, TC = 62, sc = P / TB, cs = TC * sc; uint32_t hc = RGBA((int)avg[0], (int)avg[1], (int)avg[2], (int)(255 * 0.42f * gk));
@@ -149,24 +152,24 @@ void lpk_draw(const char *id, const char *logo, float x, float y, float W, float
       #undef GA
       (void)cx; (void)cy; }
   }
-  gfx_shadow(x, y + 14, W, H, R, 40, BLACK_A((int)(150 * a)));
+  if (!flush) gfx_shadow(x, y + 14, W, H, R, 40, BLACK_A((int)(150 * a)));
   if (K.handed) return; /* (handed to the player: its window, its corners and its ring are the player's now) */
   lks = 1; /* the logo lies under the picture always: a picture fading out shows it, one fading in covers it (a crossfade, never a dip) */
   float xf = (float)((now - dAt) / 0.35); xf = xf < 0 ? 0 : xf > 1 ? 1 : xf; xf = xf * xf * (3 - 2 * xf); /* a move: the last channel's logo fades out as this one's fades in */
-  gfx_rrect(x, y, W, H, R, RGBA(8, 8, 11, (int)(255 * a)));
-  gfx_rrect_v(x, y, W, H, R, col_alpha(top | 0xff000000u, a), col_alpha(bot | 0xff000000u, a));
-  if (lks > 0.003f || pVis * (1 - xf) > 0.003f) for (int w = 0; w < 2; w++) { /* no picture up: the channel's logo, breathing softly (the last one going as it comes) */
+  if (!flush) { gfx_rrect(x, y, W, H, R, RGBA(8, 8, 11, (int)(255 * a)));
+  gfx_rrect_v(x, y, W, H, R, col_alpha(top | 0xff000000u, a), col_alpha(bot | 0xff000000u, a)); }
+  if (!flush && (lks > 0.003f || pVis * (1 - xf) > 0.003f) ) for (int w = 0; w < 2; w++) { /* no picture up: the channel's logo, breathing softly (the last one going as it comes) */
     const char *lu = w ? dLogo : pLogo; float lka = w ? xf * lks : (1 - xf) * pVis; if (lka <= 0.003f || !lu[0]) continue; /* the last one only as it was seen, this one as the picture lets it */
     float asp = 0; GLuint t = img_get(lu, 360, 200, &asp); int loading = !(mine && K.failed) && !(id && live_reach(id) < 0);
     float ph = (float)(now * 6.2832 / 2.2), pu = loading ? 0.5f - 0.5f * cosf(ph) : 0.5f, sc = loading ? 0.985f + 0.03f * pu : 1; /* loading: a slow soft breath, its light and size rising and falling */
     if (t && asp > 0) { float lw = W * 0.40f, lh = lw / asp; if (lh > H * 0.36f) { lh = H * 0.36f; lw = lh * asp; } float lcx = x + W / 2, lcy = y + H / 2 + 6 * (1 - lka) * (w ? 1 : -1);
       gfx_scale_push(sc, sc, lcx, lcy); gfx_image(t, lcx - lw / 2, lcy - lh / 2, lw, lh, 0, WHITE_A((int)(255 * a * lka * (loading ? 0.5f + 0.4f * pu : 0.75f))), 0, 0, 1, 1); gfx_scale_pop(); } }
   { static float ok; int off = id && (live_reach(id) < 0 || (mine && K.failed)); ok += ((off ? 1.f : 0.f) - ok) * fminf(1, app_dt() * 6); /* off air: said in the box too, under the logo */
-    if (ok > 0.003f) { gfx_opacity_push(a * ok); const float is = 40; float tw = text_width(T("Off air"), 24, 700, 0.3f), tot = is + 12 + tw, ox = x + W / 2 - tot / 2, oy = y + H * 0.78f;
+    if (ok > 0.003f && !flush) { gfx_opacity_push(a * ok); const float is = 40; float tw = text_width(T("Off air"), 24, 700, 0.3f), tot = is + 12 + tw, ox = x + W / 2 - tot / 2, oy = y + H * 0.78f;
       uint32_t g = WHITE_A(170); icon_draw("wn_live", ox, oy - is / 2, is, g);
       for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ox + 5 + (is - 10) * t, oy + is / 2 - 5 - (is - 10) * t, 3.6f, RGB(12, 11, 17)); }
       for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ox + 5 + (is - 10) * t, oy + is / 2 - 5 - (is - 10) * t, 1.7f, g); }
       text_draw(T("Off air"), ox + is + 12, oy - text_line_height(24) / 2, 24, 700, WHITE_A(200), 0.3f, 0, ALIGN_LEFT); gfx_opacity_pop(); } }
   if (v > 0.003f) gfx_hole(x, y, W, H, R, v); /* the video plane shows through, under the window (the Mac preview: its picture, drawn there) */
-  gfx_ring(x, y, W, H, R, 1.5f, WHITE_A((int)(34 * a)));
+  if (!flush) gfx_ring(x, y, W, H, R, 1.5f, WHITE_A((int)(34 * a)));
 }

@@ -15,6 +15,7 @@
 #include "core/hit.h"
 #include "core/net.h"
 #include "core/coll.h"
+#include "core/taste.h"
 
 #define COLS 6
 static struct { DetailParams p; ItemList items; int idx; char title[300], sub[200]; int loading, empty, person, coll, pendTmdb; double pendAt; unsigned collVer; char from[16], ckey[24]; double loadT0; struct { float x, y; int shown; Timer1 pop; } ring; Tween gridY; Timer1 fade; Nudge nudge; unsigned gen; } G;
@@ -49,15 +50,30 @@ static void person_load(void) {
   for (const char *s = q; *s && o + 4 < sizeof u; s++) { unsigned char c = *s; if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '!' || c == '~' || c == '*' || c == '\'' || c == '(' || c == ')') u[o++] = c; else o += snprintf(u + o, sizeof u - o, "%%%02X", c); }
   u[o] = 0; net_get(u, on_person, (void *)(uintptr_t)G.gen);
 }
+/* More like this (core/taste.h): the film's collection first, then the titles the graph reaches from this one by
+   several paths, then the same-genre list to fill it up; the genre list shows first if it comes first, the graph's
+   answer takes its place (a quiet fade, the focus on the first card) */
+static ItemList simG, simC; static int simGot, catGot; static double catAt;
+static void sim_merge(void) {
+  if (!catGot && !simGot) return; int had = G.items.n; char focusId[SB_ID] = ""; if (G.idx < G.items.n) snprintf(focusId, sizeof focusId, "%s", G.items.items[G.idx].id);
+  itemlist_clear(&G.items); G.items.items = calloc(40, sizeof(Item)); G.items.n = 0;
+  #define ADD(ITM) do { const Item *x_ = (ITM); int dup_ = !strcmp(x_->id, G.p.it.id) || taste_hidden(x_->id); for (int q_ = 0; q_ < G.items.n && !dup_; q_++) dup_ = !strcmp(G.items.items[q_].id, x_->id); if (!dup_ && G.items.n < 40) G.items.items[G.items.n++] = *x_; } while (0)
+  { char key[24]; const char *cn = NULL; if (!strcmp(G.p.it.type, "movie") && coll_of(G.p.it.type, G.p.it.id, key, sizeof key, &cn) == 1) { const Coll *c = coll_get(key); /* (its own films, in order, that have their IMDb id) */
+      for (int k = 0; c && k < c->n; k++) { if (!c->part[k].id[0]) continue; Item it; memset(&it, 0, sizeof it); snprintf(it.id, sizeof it.id, "%s", c->part[k].id); snprintf(it.type, sizeof it.type, "%s", c->part[k].type[0] ? c->part[k].type : "movie"); snprintf(it.name, sizeof it.name, "%s", c->part[k].name); snprintf(it.poster, sizeof it.poster, "%s", c->part[k].poster); ADD(&it); } } }
+  for (int i = 0; i < simG.n; i++) ADD(&simG.items[i]);
+  for (int i = 0; i < simC.n && G.items.n < (simG.n ? 30 : 40); i++) ADD(&simC.items[i]);
+  #undef ADD
+  G.loading = 0; G.empty = G.items.n == 0; if (!had) { timer_start(&G.fade, 0.3f); G.idx = 0; } else { G.idx = 0; for (int i = 0; i < G.items.n; i++) if (!strcmp(G.items.items[i].id, focusId)) G.idx = i; } G.ring.shown = 0; }
+static void on_sim(ItemList *l, void *ud) { if ((unsigned)(uintptr_t)ud != G.gen || SCR != SCR_SIM) { if (l) itemlist_free(l); return; } itemlist_clear(&simG); if (l) { simG = *l; free(l); } simGot = 1; sim_merge(); }
 static void on_cat(ItemList *l, int cached, void *ud) {
   (void)cached; if ((unsigned)(uintptr_t)ud != G.gen || SCR != SCR_SIM) { itemlist_free(l); return; }
-  itemlist_clear(&G.items); G.items.items = calloc(30, sizeof(Item)); G.items.n = 0;
-  for (int i = 0; i < l->n && G.items.n < 30; i++) { if (!strcmp(l->items[i].id, G.p.it.id)) continue; G.items.items[G.items.n++] = l->items[i]; }
-  itemlist_free(l); G.loading = 0; G.empty = G.items.n == 0; timer_start(&G.fade, 0.3f); G.idx = 0; G.ring.shown = 0;
+  itemlist_clear(&simC); simC = *l; free(l); taste_hide_list(&simC); catGot = 1;
+  if (simGot || !SB_TASTE_MORE || !sb_is_imdb(G.p.it.id)) { sim_merge(); return; }
+  catAt = app_now(); /* (the graph's answer waited for a moment, so the grid does not change under the focus) */
 }
 static void on_meta(cJSON *m, void *ud) {
   if ((unsigned)(uintptr_t)ud != G.gen || SCR != SCR_SIM) return;
-  const char *nm = js_str(m, "name", G.p.it.name); if (*nm) snprintf(G.title, sizeof G.title, "%s", T1("Similar to {name}", "name", nm));
+  const char *nm = js_str(m, "name", G.p.it.name); if (*nm) snprintf(G.title, sizeof G.title, "%s", T1(SB_TASTE_MORE ? "More like {name}" : "Similar to {name}", "name", nm));
   const cJSON *gs = js_arr(m, "_genresEn"); if (!gs || !cJSON_GetArraySize(gs)) gs = js_arr(m, "genres"); /* Cinemeta's English genre, also when the page shows it translated */
   const char *g = gs && cJSON_GetArraySize(gs) && cJSON_IsString(cJSON_GetArrayItem(gs, 0)) ? cJSON_GetArrayItem(gs, 0)->valuestring : "";
   for (const char *q = g; *q; q++) if ((unsigned char)*q >= 0x80) { g = ""; break; } /* a translated name: the top titles instead */
@@ -65,6 +81,7 @@ static void on_meta(cJSON *m, void *ud) {
   if (ge[0]) snprintf(u, sizeof u, CINEMETA "/catalog/%s/top/genre=%s.json", G.p.it.type, ge); else snprintf(u, sizeof u, CINEMETA "/catalog/%s/top.json", G.p.it.type);
   sb_catalog_url(u, G.p.it.type, 31, on_cat, (void *)(uintptr_t)G.gen);
 }
+static void sim_start(void) { itemlist_clear(&simG); itemlist_clear(&simC); simGot = catGot = 0; if (SB_TASTE_MORE && sb_is_imdb(G.p.it.id)) { if (!strcmp(G.p.it.type, "movie")) { char key[24]; const char *cn; coll_of(G.p.it.type, G.p.it.id, key, sizeof key, &cn); } taste_similar(G.p.it.type, G.p.it.id, on_sim, (void *)(uintptr_t)G.gen); } }
 /* a collection (from a film's page or the Library's Collections): its films in the order they came out, the one it
    was opened from marked, the focus on the first not watched yet, over the collection's own backdrop */
 static void coll_show(void) {
@@ -87,8 +104,8 @@ static void enter(const void *pp) {
   if (G.coll) { snprintf(G.ckey, sizeof G.ckey, "%s", G.p.it.id + 5); G.loadT0 = app_now(); G.collVer = 0; snprintf(G.from, sizeof G.from, "%s", G.p.it.videoId); snprintf(G.title, sizeof G.title, "%s", G.p.it.name[0] ? G.p.it.name : T("Collection")); coll_show(); return; }
 
   if (G.person) { snprintf(G.title, sizeof G.title, "%s", G.p.it.name); person_load(); return; }
-  snprintf(G.title, sizeof G.title, "%s", T("Similar"));
-  sb_meta(G.p.it.type, G.p.it.id, on_meta, (void *)(uintptr_t)G.gen);
+  snprintf(G.title, sizeof G.title, "%s", T(SB_TASTE_MORE ? "More like this" : "Similar"));
+  sim_start(); sb_meta(G.p.it.type, G.p.it.id, on_meta, (void *)(uintptr_t)G.gen);
 }
 static const Item *focused(void) { return G.idx < G.items.n ? &G.items.items[G.idx] : NULL; }
 static void open_it(const Item *it) { if (!strncmp(it->id, "tmdb:", 5)) { G.pendTmdb = atoi(it->id + 5); G.pendAt = app_now(); return; } /* (its IMDb id on its way: opened when it comes, see tick) */
@@ -110,6 +127,7 @@ static void logos_ahead(void) { static double at0; double now = app_now(); if (n
   for (int i = G.idx - COLS; i <= G.idx + COLS; i++) { if (i < 0 || i >= G.items.n) continue; char lu[512]; sb_logo_of(&G.items.items[i], lu, sizeof lu); if (lu[0]) img_prefetch_pri(lu, 520, 175); } }
 static void tick(float dt) {
   coll_show(); logos_ahead();
+  if (!G.person && !G.coll && catGot && !simGot && catAt > 0 && app_now() - catAt > 2.5) { catAt = 0; sim_merge(); } /* (the graph slow: the genre list now; its answer replaces it when it comes) */
   if (G.pendTmdb) { if (app_now() - G.pendAt > 15) G.pendTmdb = 0; else for (int i = 0; i < G.items.n; i++) { const Coll *c = coll_get(G.ckey); if (!c) break; for (int k = 0; k < c->n; k++) if (c->part[k].tmdb == G.pendTmdb && c->part[k].id[0]) { Item it = G.items.items[i]; for (int q = 0; q < G.items.n; q++) if (!strcmp(G.items.items[q].id, c->part[k].id)) it = G.items.items[q]; G.pendTmdb = 0; open_it(&it); return; } break; } } /* (a film picked before its id came) */
   timer_tick(&G.ring.pop, dt); tween_tick(&G.gridY, dt); timer_tick(&G.fade, dt); nudge_tick(&G.nudge, dt);
   int row = G.idx / COLS; float y = row > 1 ? (row - 1) * ROWH : 0; tween_to(&G.gridY, -y, 0.3f, EASE_OUT);

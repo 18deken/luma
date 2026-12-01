@@ -15,6 +15,7 @@ static char down[2][2048]; static int nDown, iDown; /* the lower MP4s still to f
 static double now_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
 void bgt_init(const BgtHooks *h) { if (h) H = *h; }
+const char *bgt_title(void) { return st == S_OFF ? "" : tid; }
 BgtState bgt_state(void) { static const BgtState m[] = { BGT_OFF, BGT_WAIT, BGT_WAIT, BGT_LOAD, BGT_SHOW, BGT_GONE }; return m[st]; }
 
 /* a soft stop: paused and hidden in the same frame; the decoder waits for a pause in the navigation (unloading
@@ -33,6 +34,7 @@ void bgt_release_now(void) {
   st = S_OFF;
 }
 void bgt_key(void) { if (idleOn || st != S_OFF) { if (st == S_LOAD || st == S_SHOW) fprintf(stderr, "[btr] stop: input\n"); idleOn = 0; stop_soft(); } }
+void bgt_now(void) { lastCheck = 0; }
 void bgt_playing(void) { if (st == S_LOAD) st = S_SHOW; }
 void bgt_ended(void) { if (st == S_LOAD || st == S_SHOW) { fprintf(stderr, "[btr] stop: the video ended or failed\n"); stop_soft(); } }
 /* the sharper one would not play (or never started): the next lower one, while nothing shows yet; once it shows, a
@@ -72,7 +74,7 @@ void bgt_tick(const BgtView *v) {
   if (t - lastCheck < 1) return;
   lastCheck = t;
   if (st == S_LOAD && t - loadAt > 12) step_down("not started after 12 s"); /* (a sharp one the link can't bring in time) */
-  int idle = v->idle > 5 && v->browsing && v->focused && !v->blocked;
+  int idle = v->idle > (v->wait > 0 ? v->wait : 5) && v->browsing && v->focused && !v->blocked;
   if (idle && !idleOn) { idleOn = 1; try_start(v); }
   else if (!idle && idleOn) { if (st == S_LOAD || st == S_SHOW) fprintf(stderr, "[btr] stop: idle %.1f s, board %d, focused %d, blocked %d\n", v->idle, v->browsing, v->focused != NULL, v->blocked); idleOn = 0; stop_soft(); }
 }

@@ -5,7 +5,10 @@
 #define SB_P2P_H
 #include <stdint.h>
 typedef void (*P2pCb)(void *ud, const char *url, const char *err, uint64_t fileSize); /* url NULL on failure (err is for the user) */
-int  p2p_available(void);                       /* the engine library is there */
+int  p2p_available(void);                       /* the engine library is there, or a torrent server is set */
+void p2p_server_init(void);                     /* once: the phone page's Save reaches this module */
+unsigned p2p_server_gen(void);                  /* changes when the address is set or cleared from the phone */
+int  p2p_server_set(void);                      /* Settings > Playback > Torrent server set (this device only): torrents download there */
 void p2p_resolve(const char *p2pUrl, P2pCb cb, void *ud); /* p2p://<infohash>/<fileIdx>?tr=... ; one at a time (a new one replaces it) */
 void p2p_cancel(void);                          /* Back while it resolves */
 const char *p2p_status(void);                   /* the line for the player's art while resolving ("" while it is quick) */
@@ -18,4 +21,5 @@ int  p2p_moved_recently(void);                  /* the window changed place in t
 void p2p_pump(void);
 void p2p_connections_changed(void);              /* Settings > Playback > Torrent connections changed: applied at once */
 void p2p_shutdown(void);                        /* at exit: the engine stops (a few seconds at most) and its window files go */                            /* once per frame */
+void p2p_storage_ctx(void); /* "[ctx] storage": the USB drive and the torrent window, for the reports (on a change) */
 #endif

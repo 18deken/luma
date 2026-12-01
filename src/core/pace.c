@@ -96,3 +96,4 @@ void pace_report(char *out, int cap) {
            steps[step], fixed ? "fixed" : "auto", n ? sum / n : 0, n ? s[n / 2] : 0, n ? s[(int)(n * 0.95)] : 0, ivWorst, late, lateRunMax, stepsDown, stepsUp, n);
   niv = 0; ivWorst = 0; late = 0; lateRunMax = 0; stepsDown = stepsUp = 0;
 }
+double pace_target_fps(void) { return steps[0] > 0 ? 1000.0 / steps[0] : 60; } /* the display's own rate: the fastest step */

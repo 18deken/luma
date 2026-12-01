@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -164,10 +165,22 @@ static int note(const char *path, int why) {
   return 1;
 }
 static int unreach; static char unreachName[64]; /* under mu: the TV has a drive the app cannot reach */
+/* every place a drive was seen at in the last look and what came of it, for the reports ("[ctx] usb"): where this
+   system mounts USB drives and whether the app reaches them there. A path part that is the drive's own name (often a
+   person's) is written <label> */
+static char seenNow[600], seenLast[600]; /* (seenLast under mu) */
+void usb_mask_path(const char *path, const char *label, char *out, size_t n) { size_t o = 0, ll = label ? strlen(label) : 0; if (!n) return; out[0] = 0;
+  for (const char *p = path; *p && o + 1 < n; ) { const char *e = strchr(p, '/'); size_t sl = e ? (size_t)(e - p) : strlen(p);
+    if (ll && sl == ll && !strncasecmp(p, label, ll)) o += (size_t)snprintf(out + o, n - o, "<label>"); else o += (size_t)snprintf(out + o, n - o, "%.*s", (int)sl, p);
+    if (o >= n) { o = n - 1; break; } if (!e) break; if (o + 1 < n) out[o++] = '/'; out[o] = 0; p = e + 1; }
+  out[o < n ? o : n - 1] = 0; }
+static void seen_add(const Cand *c, const char *what) { size_t l = strlen(seenNow); char mp[300]; usb_mask_path(c->path, c->label, mp, sizeof mp);
+  snprintf(seenNow + l, sizeof seenNow - l, "%s%s%s: %s", l ? "; " : "", mp, c->tvHas ? " (the TV lists it)" : "", what); }
+int usb_seen(char *out, size_t n) { pthread_mutex_lock(&mu); snprintf(out, n, "%s", seenLast); pthread_mutex_unlock(&mu); return out[0] != 0; }
 
 /* one look: the writable drive with the most room, or none */
 static int look(UsbDrive *best, const UsbDrive *prev, int hadPrev) {
-  Cand c[16]; int n = 0; nsaying = 0; int jail = 0; char jailName[64] = "";
+  Cand c[16]; int n = 0; nsaying = 0; int jail = 0; char jailName[64] = ""; seenNow[0] = 0; int bestI = -1;
 #ifdef __linux__
   n = from_pdm(c, n, 16); n = from_mounts(c, n, 16); n = from_walk(c, n, 16);
 #endif
@@ -175,24 +188,26 @@ static int look(UsbDrive *best, const UsbDrive *prev, int hadPrev) {
   int found = 0;
   for (int i = 0; i < n; i++) {
     int devDir = dev && !strcmp(c[i].path, dev);
-    struct statvfs v; if (statvfs(c[i].path, &v)) continue;
+    struct statvfs v; if (statvfs(c[i].path, &v)) { seen_add(&c[i], "not readable"); continue; }
     if (!devDir && same_dev_as_parent(c[i].path)) {
       /* the TV has it mounted there, and the app sees an empty folder: plugged in after the app's jail was made */
       if (c[i].tvHas) { jail = 1; snprintf(jailName, sizeof jailName, "%s", c[i].label);
-        if (note(c[i].path, WHY_JAIL)) fprintf(stderr, "[usb] the TV has a drive at %s%s%s, but this app does not see it there (plugged in after the app's sandbox was set up: it shows after the TV restarts)\n", c[i].path, c[i].label[0] ? ", label " : "", c[i].label); }
+        seen_add(&c[i], "out of the app's reach (plugged in after it started)"); if (note(c[i].path, WHY_JAIL)) fprintf(stderr, "[usb] the TV has a drive at %s%s%s, but this app does not see it there (plugged in after the app's sandbox was set up: it shows after the TV restarts)\n", c[i].path, c[i].label[0] ? ", label " : "", c[i].label); }
       continue; }
-    if (!devDir && !dev_alive(c[i].path)) { if (note(c[i].path, WHY_STALE)) fprintf(stderr, "[usb] %s: its drive was pulled out (only the mount is left), not used\n", c[i].path); continue; }
+    if (!devDir && !dev_alive(c[i].path)) { seen_add(&c[i], "pulled out, the mount left"); if (note(c[i].path, WHY_STALE)) fprintf(stderr, "[usb] %s: its drive was pulled out (only the mount is left), not used\n", c[i].path); continue; }
     long fr = (long)((unsigned long long)v.f_bavail * v.f_frsize >> 20), tot = (long)((unsigned long long)v.f_blocks * v.f_frsize >> 20);
-    if (fr < min_free() || (found && fr <= best->freeMb)) continue;
+    if (fr < min_free()) { seen_add(&c[i], "under 512 MB free"); continue; }
+    if (found && fr <= best->freeMb) { seen_add(&c[i], "reachable, less room than the one used"); continue; }
     UsbDrive d; memset(&d, 0, sizeof d); snprintf(d.mnt, sizeof d.mnt, "%s", c[i].path); fs_name(c[i].path, c[i].fs, d.fs, sizeof d.fs);
     d.freeMb = fr; d.totalMb = tot; snprintf(d.name, sizeof d.name, "%s", c[i].label);
     if (c[i].uuid[0]) snprintf(d.id, sizeof d.id, "%s", c[i].uuid); else snprintf(d.id, sizeof d.id, "%s-%ld", d.fs, tot); /* no UUID in view: its type and size */
     if (hadPrev && !strcmp(prev->mnt, d.mnt) && !strcmp(prev->id, d.id)) d.punch = prev->punch; /* the same drive: probed already */
-    else if (!probe(d.mnt, &d.punch)) { if (note(d.mnt, WHY_WRITE)) fprintf(stderr, "[usb] %s (%s, %ld MB free): cannot write there (%s), not used\n", d.mnt, d.fs, fr, strerror(errno)); continue; }
-    *best = d; found = 1; }
+    else if (!probe(d.mnt, &d.punch)) { char why[96]; snprintf(why, sizeof why, "can't write (%s)", strerror(errno)); seen_add(&c[i], why); if (note(d.mnt, WHY_WRITE)) fprintf(stderr, "[usb] %s (%s, %ld MB free): cannot write there (%s), not used\n", d.mnt, d.fs, fr, strerror(errno)); continue; }
+    *best = d; found = 1; bestI = i; }
+  if (bestI >= 0) seen_add(&c[bestI], best->punch ? "the drive in use, writable, hole punching" : "the drive in use, writable, segment files");
   memcpy(said, saying, sizeof said); nsaid = nsaying;
   int u = found ? 0 : jail;
-  pthread_mutex_lock(&mu); if (u != unreach) serial++; unreach = u; snprintf(unreachName, sizeof unreachName, "%s", jailName); pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); if (u != unreach || strcmp(seenNow, seenLast)) serial++; snprintf(seenLast, sizeof seenLast, "%s", seenNow); unreach = u; snprintf(unreachName, sizeof unreachName, "%s", jailName); pthread_mutex_unlock(&mu);
   return found;
 }
 static void *watch(void *a) { (void)a; plat_thread_background(15);
@@ -222,6 +237,20 @@ unsigned usb_serial(void) { pthread_mutex_lock(&mu); unsigned s = serial; pthrea
 
 /* the notice: asked once per drive while it was never answered, when no film plays */
 static unsigned seen = ~0u; static int ask, tellJail; static char askedFor[96];
+/* a drive out of reach again after the TV restarted: restarting does not help on this TV (seen on webOS 10 and 11,
+   rooted sets too: the sandbox the app runs in is never given the TV's drives). The boot is told by the kernel's
+   boot id (a new one each time the TV really starts; standby keeps it, and asks for no restart either way); none
+   readable, nothing is decided. A drive the app reaches clears it all. */
+static int blocked = -1;
+static int boot_id(char *out, size_t cap) { FILE *f = fopen("/proc/sys/kernel/random/boot_id", "r"); out[0] = 0; if (!f) return 0; if (!fgets(out, (int)cap, f)) out[0] = 0; fclose(f);
+  size_t n = strlen(out); while (n && (out[n - 1] == '\n' || out[n - 1] == ' ')) out[--n] = 0; return n >= 8; }
+int usb_blocked(void) { if (blocked < 0) blocked = !strcmp(store_get("usbBlocked", "false"), "true"); return blocked; }
+static void jail_seen(void) { /* this run: the TV has a drive the app cannot reach */
+  char b[64]; if (usb_blocked() || !boot_id(b, sizeof b)) return;
+  const char *was = store_get("usbJailBoot", "");
+  if (!*was) { store_set("usbJailBoot", b); return; }
+  if (strcmp(was, b)) { store_set("usbBlocked", "true"); blocked = 1; fprintf(stderr, "[usb] the drive is still out of reach after the TV restarted: this TV does not give apps its drives\n"); } }
+static void reached(void) { if (*store_get("usbJailBoot", "") || usb_blocked()) { store_set("usbJailBoot", ""); store_set("usbBlocked", "false"); store_set("usbBlockedTold", ""); blocked = 0; } } /* (it can after all) */
 static void open_usb_setting(void);
 static void open_usb_restart(void) { open_usb_setting(); } /* (its own name: the drive-found notice is cancelled when the drive goes, this one is not) */
 static void open_usb_setting(void) { /* OK on a USB notice: Settings, on the drive's row (it is switched on there) */
@@ -233,7 +262,7 @@ void usb_pump(void) {
   if (!running) { running = 1; if (pthread_create(&th, NULL, watch, NULL)) running = -1; }
   static double nextT; double t = app_now(); unsigned s = usb_serial();
   if (s != seen || t >= nextT) { /* a drive came or went; else once a second, Settings may have flipped the switch */
-    nextT = t + 1; seen = s;
+    { static double ctxT; if (s != seen || t - ctxT >= 10) { ctxT = t; extern void p2p_storage_ctx(void); p2p_storage_ctx(); } } nextT = t + 1; seen = s; /* (the reports' storage line: looked at on a drive's change or every 10 s, written only when it changed) */
     UsbDrive d; int h = usb_drive(&d); if (h) snprintf(key, sizeof key, "usbCache_%s", d.id); else key[0] = 0;
     int dev = getenv("SB_USB_ON") != NULL; /* development: the drive counts as switched on, nothing stored */
     int want = h && (dev || !strcmp(store_get(key, "false"), "true"));
@@ -243,10 +272,13 @@ void usb_pump(void) {
     else if (!dev && strcmp(askedFor, d.id)) { snprintf(askedFor, sizeof askedFor, "%s", d.id); fprintf(stderr, "[usb] %s answered before (%s): no notice\n", key, store_get(key, "")); }
     /* the TV has a drive this app cannot reach: said once while it stays */
     char nm[64]; int u = !h && usb_unreachable(nm, sizeof nm);
-    if (!u) tellJail = 0; else if (tellJail == 0) tellJail = 1;
+    if (h) reached(); else if (u && tellJail == 0) jail_seen();
+    if (!u) tellJail = 0; else if (tellJail == 0) tellJail = usb_blocked() && *store_get("usbBlockedTold", "") ? 2 : 1; /* (out of reach for good: said once, then only in Settings) */
   }
   if (ask && calm()) { ask = 0; fprintf(stderr, "[usb] notice: use the drive for torrents?\n"); update_notice(T("USB drive found"), T("Set up"), open_usb_setting); }
-  if (tellJail == 1 && calm()) { tellJail = 2; update_notice(T("Restart the TV for USB"), T("Why"), open_usb_restart); } /* (like the update: from the Settings icon) */
+  if (tellJail == 1 && calm()) { tellJail = 2; /* (like the update: from the Settings icon) */
+    if (usb_blocked()) { store_set("usbBlockedTold", "true"); update_notice(T("USB not available"), T("Why"), open_usb_restart); }
+    else update_notice(T("Restart the TV for USB"), T("Why"), open_usb_restart); }
 }
 void usb_shutdown(void) {
   if (running != 1) return;

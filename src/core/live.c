@@ -185,14 +185,23 @@ static int media_kind(const unsigned char *d, size_t n) {
 /* a media playlist plays here: no DRM the TV cannot open, not a stand-in loop, at least one segment, and its newest
    segment (the oldest is about to leave a live window) answers with media; a playlist that loads while its segments
    are refused (a region, an expired token) is caught here, not in the player */
+static char lastWhy[48]; /* the last stream's reason, for the tune's result (under L.mu) */
+/* why a stream sends no picture, for its line ([live] … no picture (why)): one buffer per probing thread, kept with a
+   pthread key (never __thread: a TLS segment is refused by Samsung's own loader, the way in on older sets) */
+#define WHY_N 48
+static pthread_key_t whyKey; static pthread_once_t whyOnce = PTHREAD_ONCE_INIT;
+static void why_init(void) { pthread_key_create(&whyKey, free); }
+static char *why_buf(void) { pthread_once(&whyOnce, why_init); char *b = pthread_getspecific(whyKey); if (!b) { b = calloc(1, WHY_N); if (!b) { static char fb[WHY_N]; return fb; } pthread_setspecific(whyKey, b); } return b; }
+#define whyNo (why_buf())
+static void why_http(const char *what, const Probe *r) { if (r->status > 0) snprintf(whyNo, WHY_N, "%s HTTP %d", what, r->status); else snprintf(whyNo, WHY_N, "%s: no answer", what); }
 static int seg_ok(const char *pl, const char *plUrl, const char *hdrs) {
-  if (strstr(pl, "METHOD=SAMPLE-AES") || strstr(pl, "com.widevine") || strstr(pl, "com.microsoft.playready") || strstr(pl, "com.apple.streamingkeydelivery")) return 0;
-  const char *l = NULL; for (const char *x = pl; (x = strstr(x, "#EXTINF")); x += 7) l = x; if (!l) return 0; /* (a live playlist with no segment in it: nothing plays) */
+  if (strstr(pl, "METHOD=SAMPLE-AES") || strstr(pl, "com.widevine") || strstr(pl, "com.microsoft.playready") || strstr(pl, "com.apple.streamingkeydelivery")) { snprintf(whyNo, WHY_N, "DRM"); return 0; }
+  const char *l = NULL; for (const char *x = pl; (x = strstr(x, "#EXTINF")); x += 7) l = x; if (!l) { snprintf(whyNo, WHY_N, "no segment in the playlist"); return 0; } /* (a live playlist with no segment in it: nothing plays) */
   const char *p = strchr(l, '\n'); while (p && (p[1] == '#' || p[1] == '\r' || p[1] == '\n')) p = strchr(p + 1, '\n'); if (!p) return 1; /* (past what was read: the playlist alone) */
   char v[1024], abs[SB_URL_MAX]; size_t k = strcspn(p + 1, "\r\n"); if (!k || k >= sizeof v) return 1; memcpy(v, p + 1, k); v[k] = 0;
-  if (strcasestr(v, "offline") || strcasestr(v, "not_available") || strcasestr(v, "notavailable") || strcasestr(v, "geoblock") || strcasestr(v, "unavailable")) return 0; /* a "not on now" loop */
+  if (strcasestr(v, "offline") || strcasestr(v, "not_available") || strcasestr(v, "notavailable") || strcasestr(v, "geoblock") || strcasestr(v, "unavailable")) { snprintf(whyNo, WHY_N, "a not-on-now loop"); return 0; } /* a "not on now" loop */
   resolve(plUrl, v, abs, sizeof abs);
-  Probe *r = malloc(sizeof *r); if (!r) return 1; int ok = fetch(abs, hdrs, r, 2048) && media_kind(r->b, r->n) > 0; free(r); return ok; /* (a page or an error text in its place: no) */
+  Probe *r = malloc(sizeof *r); if (!r) return 1; int got = fetch(abs, hdrs, r, 2048), ok = got && media_kind(r->b, r->n) > 0; if (!got) why_http("segment", r); else if (!ok) snprintf(whyNo, WHY_N, "segment is not media"); free(r); return ok; /* (a page or an error text in its place: no) */
 }
 /* a stream sends a picture: a media playlist whose newest segment is media; a master one: one of its first three
    variants that is (one dead rendition no longer condemns the others); any other body that is not text */
@@ -200,8 +209,8 @@ static int works(const Stream *s) {
   if (!strncmp(s->url, "ytid:", 5)) return 1; /* (YouTube: played by the TV's own way) */
   if (strncmp(s->url, "http", 4)) return 0;
   const char *hd = s->hdrs[0] ? s->hdrs : NULL;
-  Probe *r = malloc(sizeof *r); if (!r) return 0; int ok = 0;
-  if (!fetch(s->url, hd, r, 32768)) { free(r); return 0; }
+  Probe *r = malloc(sizeof *r); if (!r) return 0; int ok = 0; whyNo[0] = 0;
+  if (!fetch(s->url, hd, r, 32768)) { why_http("playlist", r); free(r); return 0; }
   const char *b = (const char *)r->b; while (*b == ' ' || *b == '\r' || *b == '\n' || (unsigned char)*b == 0xef || (unsigned char)*b == 0xbb || (unsigned char)*b == 0xbf) b++;
   if (!strncmp(b, "#EXTM3U", 7)) {
     if (strstr(b, "#EXTINF") || strstr(b, "#EXT-X-TARGETDURATION")) ok = seg_ok(b, r->eff, hd);
@@ -210,10 +219,10 @@ static int works(const Stream *s) {
       for (int tries = 0; r2 && !ok && tries < 3 && (inf = strstr(inf, "#EXT-X-STREAM-INF")); tries++, inf += 17) {
         const char *l = strchr(inf, '\n'); while (l && (l[1] == '#' || l[1] == '\r' || l[1] == '\n')) l = strchr(l + 1, '\n'); if (!l) break;
         char v[1024], abs[SB_URL_MAX]; size_t k = strcspn(l + 1, "\r\n"); if (!k || k >= sizeof v) continue; memcpy(v, l + 1, k); v[k] = 0; resolve(r->eff, v, abs, sizeof abs);
-        if (!fetch(abs, hd, r2, 32768)) continue; const char *b2 = (const char *)r2->b;
+        if (!fetch(abs, hd, r2, 32768)) { why_http("variant", r2); continue; } const char *b2 = (const char *)r2->b;
         ok = (strstr(b2, "#EXTINF") || strstr(b2, "#EXT-X-TARGETDURATION")) && seg_ok(b2, r2->eff, hd); }
-      free(r2); } }
-  else ok = media_kind(r->b, r->n) > 0; /* (a page, an error in JSON or plain words: no) */
+      free(r2); } else snprintf(whyNo, WHY_N, "DRM"); }
+  else { ok = media_kind(r->b, r->n) > 0; if (!ok) snprintf(whyNo, WHY_N, "not a stream (a page or an error)"); } /* (a page, an error in JSON or plain words: no) */
   free(r); return ok;
 }
 /* streams of a channel that failed in the player (no picture, an error): every search for that channel (the player's,
@@ -257,8 +266,8 @@ static void *probe_run(void *arg) {
     int i = L.next++; Stream s = L.s[i]; int skip = L.peek && pk_skipped(s.url), failedHere = ch_skipped(L.it.id, s.url); pthread_mutex_unlock(&L.mu);
     if (skip || failedHere) { fprintf(stderr, "[live] stream %d of the channel: passed over (%s)\n", i + 1, failedHere ? "it failed in the player" : "no picture in the preview"); continue; }
     int ok = works(&s);
-    pthread_mutex_lock(&L.mu); if (L.tok == tok && ok && !L.found) L.found = i + 1; pthread_mutex_unlock(&L.mu);
-    fprintf(stderr, "[live] stream %d of the channel: %s\n", i + 1, ok ? "sends a picture" : "no picture");
+    pthread_mutex_lock(&L.mu); if (L.tok == tok && ok && !L.found) L.found = i + 1; if (!ok && L.tok == tok) snprintf(lastWhy, sizeof lastWhy, "%s", whyNo[0] ? whyNo : "no picture"); pthread_mutex_unlock(&L.mu);
+    fprintf(stderr, "[live] stream %d of the channel: %s%s%s%s\n", i + 1, ok ? "sends a picture" : "no picture", !ok && whyNo[0] ? " (" : "", !ok ? whyNo : "", !ok && whyNo[0] ? ")" : "");
   }
 }
 static void kick(void) { pthread_mutex_lock(&L.mu); int go = !L.busy && !L.found && L.next < L.ns; if (go) L.busy = 1; unsigned tok = L.tok; pthread_mutex_unlock(&L.mu);
@@ -272,12 +281,30 @@ static void on_done(int total, void *ud) { (void)total; if ((unsigned)(uintptr_t
 void live_cancel(void) { pthread_mutex_lock(&L.mu); L.tok++; pthread_mutex_unlock(&L.mu); L.asked = 0; if (card.tuning) { card.tuning = 0; card.on = 0; } }
 /* from a card: the player's art comes up at once (the channel's logo on its own colours) while its streams are tried */
 int (*live_remote_on)(void); void (*live_remote_play)(const Item *it); void (*live_fail_hook)(const char *id, const char *code, int back);
-static void failed(const char *id, const char *code, int back) { if (live_fail_hook) live_fail_hook(id, code, back); }
+/* the last tunes, for Share logs (live_share_text): the channel, how it went (a picture; or why not, with the last
+   stream's reason), when */
+static struct { char id[SB_ID], name[64], res[96]; double at; } TU[5]; static int tuN;
+static void tune_new(const Item *it) { int i = tuN++ % 5; snprintf(TU[i].id, sizeof TU[i].id, "%s", it->id); snprintf(TU[i].name, sizeof TU[i].name, "%s", it->name); snprintf(TU[i].res, sizeof TU[i].res, "tuning"); TU[i].at = now_s();
+  pthread_mutex_lock(&L.mu); lastWhy[0] = 0; pthread_mutex_unlock(&L.mu); }
+static void tune_res(const char *id, const char *res) { for (int k = 0; k < 5 && k < tuN; k++) { int i = (tuN - 1 - k) % 5; if (!strcmp(TU[i].id, id)) { snprintf(TU[i].res, sizeof TU[i].res, "%s", res); return; } } }
+int live_share_text(char *out, size_t cap) { size_t o = 0; out[0] = 0;
+  #define LS_ADD(...) do { if (o < cap) o += (size_t)snprintf(out + o, cap - o, __VA_ARGS__); } while (0)
+  LS_ADD("catalogs: %d%s\n", ncat, catAt > -1e8 ? "" : " (not asked yet: Live not opened)");
+  for (int i = 0; i < ncat; i++) LS_ADD("  %s: %d channels\n", cats[i].def.title[0] ? cats[i].def.title : "?", cats[i].n);
+  if (catAt > -1e8) LS_ADD("lists asked %.0f s ago\n", now_s() - catAt);
+  extern int hub_on(void); LS_ADD("All channels open: %s · preview: %s\n", hub_on() ? "yes" : "no", PK.id[0] ? (PK.st == 1 ? "playing" : PK.st < 0 ? "no picture" : "looking") : "none");
+  LS_ADD("last tunes:%s\n", tuN ? "" : " none");
+  for (int k = 0; k < 5 && k < tuN; k++) { int i = (tuN - 1 - k) % 5; LS_ADD("  %.0f s ago · %s (%s) · %s\n", now_s() - TU[i].at, TU[i].name, TU[i].id, TU[i].res); }
+  #undef LS_ADD
+  return (int)o; }
+static void failed(const char *id, const char *code, int back) { { char r[96]; pthread_mutex_lock(&L.mu); snprintf(r, sizeof r, "%s%s%s%s", code, lastWhy[0] ? " (last stream: " : "", lastWhy, lastWhy[0] ? ")" : ""); pthread_mutex_unlock(&L.mu); tune_res(id, r); }
+  if (live_fail_hook) live_fail_hook(id, code, back); }
 static int remote(void) { return live_remote_on && live_remote_on(); }
 static void art_up(const Item *it) { if (remote()) return; /* (casting: it plays on the TV, nothing opens here) */ player_prepare(it->type, it->id, it->id, NULL); player_title_hint(it); player_status(T("Tuning in…")); L.art = 1; }
 void live_start(const Item *it, const Item *from, int nfrom, int zap) {
   if (!it || !it->id[0]) return;
   if (!strcmp(it->id, LIVE_ALL_ID)) return; /* (the caller opens the page) */
+  tune_new(it);
   if (live_reach(it->id) < 0) { toast(T("This channel isn't broadcasting right now"), 2600, LIVE_TOAST); reach_set(it->id, 0); fprintf(stderr, "[live] off air (found before): said, not tried\n"); failed(it->id, "offair", 0); return; } /* (pressed again: tried again) */
   live_refresh(0); lineup_set(from, nfrom, it->id);
   if (remote() && live_remote_play) { played(it); for (int i = 0; i < nline; i++) if (!strcmp(lineup[i].id, it->id)) curLine = i; fprintf(stderr, "[live] to the TV: %s\n", it->name); live_remote_play(it); return; } /* (casting: the TV finds its stream and plays it in its channel player; nothing looked for here) */
@@ -445,4 +472,4 @@ int live_failover(const char *id, const char *url) {
 }
 /* the channel's stream shows a picture in the player: kept as its found stream (a preview or OK opens it at once for 3
    minutes), and no longer passed over */
-void live_found_keep(const char *id, const Stream *st) { if (!id || !*id || !st || !st->url[0]) return; found_set(id, st); ch_skip_clear(id, st->url); }
+void live_found_keep(const char *id, const Stream *st) { if (!id || !*id || !st || !st->url[0]) return; tune_res(id, "a picture"); found_set(id, st); ch_skip_clear(id, st->url); }

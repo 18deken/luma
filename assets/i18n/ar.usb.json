@@ -9,5 +9,7 @@
   "USB drive found": "تم العثور على ذاكرة USB",
   "Set up": "إعداد",
   "Restart the TV for USB": "أعد تشغيل التلفاز لاستخدام USB",
-  "Why": "لماذا"
+  "Why": "لماذا",
+  "USB not available": "USB غير متاح",
+  "This TV doesn't give apps its USB drives, even after a restart": "هذا التلفاز لا يمنح التطبيقات محركات USB الخاصة به، حتى بعد إعادة التشغيل"
 }

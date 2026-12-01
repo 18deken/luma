@@ -4,7 +4,7 @@
    file at once, and renders
    only when what shows changes: at the next event start or end, after a seek, a new event that shows now, a new size;
    while an event with an animation (\t, \move, \k, \fad) shows, at the picture's rate, halved while a render takes over
-   20 ms (down to a quarter). Renders above 100 ms for 3 s straight give up, not counting the 5 s after opening or a
+   20 ms (down to a quarter). Renders above 100 ms through 3 s (at least 4, over 60 % of them) give up, not counting the 5 s after opening or a
    seek while libass's caches fill: the lines are drawn plain again (asssubs_too_slow). The blurs run in NEON on ARM
    TVs (c/blur_template.h). A finished
    frame is handed over whole: its pieces copied tight (8-bit alpha, colour, place), or, when libass says only the places
@@ -50,7 +50,7 @@ typedef struct Inst {
 } Inst;
 static Inst *cur;                                    /* the open one (main thread) */
 static struct { Piece *p; int n; AtlasSlot *s; int *ns; int fw, fh; } shown; /* the frame on screen: its pieces and their atlas slots (several per tiled piece) */
-static int failSaid;
+static int failSaid, gotFrame; /* gotFrame: the open one's first frame has come */
 
 static double wall(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 static void frame_free(Frame *f) { if (!f) return; if (!f->posOnly) for (int i = 0; i < f->n; i++) free(f->p[i].bm); free(f->p); free(f); }
@@ -126,7 +126,8 @@ static void *run(void *arg) {
   if (!rd || !tr) { fprintf(stderr, "[ass] libass would not start\n"); pthread_mutex_lock(&A->mu); A->fail = 1; pthread_mutex_unlock(&A->mu); goto out; }
   ass_set_extract_fonts(lib, 1); /* (a script's own [Fonts]) */ ass_set_cache_limits(rd, 800, 12); ass_set_hinting(rd, ASS_HINTING_NONE); ass_set_shaper(rd, ASS_SHAPING_COMPLEX);
   int fontsDone = 0, arScan = 0; long long attach = -1; /* (arScan: the lines already looked at for Arabic) */ unsigned cursor = 0, gen = ~0u; int haveHeader = 0, fw = 0, fh = 0, vw = 0, vh = 0; float scale = 0; double line = 0;
-  long long nextAt = -1, lastNow = -1; int anim = 0, lastSmp = 0; double slowSince = 0, warmAt = wall(); unsigned warmGen = ~0u; int level = 0;
+  long long nextAt = -1, lastNow = -1; int anim = 0, lastSmp = 0; double warmAt = wall(); unsigned warmGen = ~0u; int level = 0;
+  struct { double at[256]; unsigned char slow[256]; int h, n, ns; double from; } win = { { 0 }, { 0 }, 0, 0, 0, 0 }; /* the renders of the last 3 s (past the warm-up), and whether each took over 100 ms */
   struct { int n, frames; double sum, max, at; } stat = { 0, 0, 0, 0, wall() }; /* a line in the log every 30 s while it renders */
   for (;;) {
     pthread_mutex_lock(&A->mu);
@@ -190,9 +191,12 @@ static void *run(void *arg) {
       if (wall() - stat.at > (getenv("SB_ASS_NOFAIL") ? 10 : 30) && stat.n) { fprintf(stderr, "[ass] %d renders (%d changed) in %.0f s: %.1f ms on average, %.1f at most, %d events, rate 1/%d\n", stat.n, stat.frames, wall() - stat.at, stat.sum / stat.n, stat.max, tr->n_events, 1 << level); stat.n = stat.frames = 0; stat.sum = stat.max = 0; stat.at = wall(); }
       if (anim && ms > 20 && level < 2) level++; else if (!anim || ms < 8) level = 0; /* half the rate while renders are slow */
       { static int keep = -1; if (keep < 0) keep = getenv("SB_ASS_NOFAIL") != NULL; if (keep) ms = 0; } /* (development: measuring, never giving up) */
-      if (g != warmGen) { warmGen = g; warmAt = wall(); } /* (a seek or a new size: its caches warm up again) */
-      if (ms > 100 && wall() - warmAt > 5) { if (!slowSince) slowSince = wall(); else if (wall() - slowSince > 3) { fprintf(stderr, "[ass] renders over 100 ms for 3 s: plain lines from now on\n"); pthread_mutex_lock(&A->mu); A->fail = 1; pthread_mutex_unlock(&A->mu); break; } }
-      else slowSince = 0;
+      if (g != warmGen) { warmGen = g; warmAt = wall(); win.h = win.n = win.ns = 0; win.from = 0; } /* (a seek or a new size: its caches warm up again, counted afresh) */
+      if (wall() - warmAt > 5) { double nw = wall(); if (!win.from) win.from = nw; /* most renders of a whole 3 s over 100 ms (at least 4, over 60 %): two slow ones 3 s apart, on a thread below the drawing, are not */
+        if (win.n == 256) { win.ns -= win.slow[win.h]; win.h = (win.h + 1) % 256; win.n--; }
+        int at = (win.h + win.n) % 256; win.at[at] = nw; win.slow[at] = ms > 100; win.ns += ms > 100; win.n++;
+        while (win.n && nw - win.at[win.h] > 3) { win.ns -= win.slow[win.h]; win.h = (win.h + 1) % 256; win.n--; }
+        if (nw - win.from >= 3 && win.ns >= 4 && win.ns * 10 > win.n * 6 && nw - win.at[win.h] >= 2.5) { /* (and the window itself 2.5 s or more: a few slow ones after a quiet stretch are not a slow track) */ fprintf(stderr, "[ass] %d of %d renders in 3 s over 100 ms: plain lines from now on\n", win.ns, win.n); pthread_mutex_lock(&A->mu); A->fail = 1; pthread_mutex_unlock(&A->mu); break; } }
     }
     /* sleep until the next change (or the next animation step), a new event, or a nudge from the main thread */
     double wait = 0.25;
@@ -224,7 +228,7 @@ static void upload(int i) { /* a piece into the atlas: whole, or as tiles of up 
   }
 }
 static void start(MkvSession *mkv, int n, char *script, const char *url, const char *lang) {
-  asssubs_close(); failSaid = 0;
+  asssubs_close(); failSaid = 0; gotFrame = 0;
   Inst *A = calloc(1, sizeof *A); if (!A) { free(script); return; }
   A->mkv = mkv; A->track = n; A->script = script; snprintf(A->url, sizeof A->url, "%s", url ? url : ""); snprintf(A->lang, sizeof A->lang, "%s", lang ? lang : ""); A->tAt = wall(); A->scale = 1; A->rate = 1;
   pthread_mutex_init(&A->mu, NULL); pthread_cond_init(&A->cv, NULL);
@@ -235,12 +239,13 @@ static void start(MkvSession *mkv, int n, char *script, const char *url, const c
 void asssubs_open(MkvSession *mkv, int n, const char *url, const char *lang) { start(mkv, n, NULL, url, lang); }
 void asssubs_open_script(const char *script, const char *lang) { char *c = script ? strdup(script) : NULL; if (c) start(NULL, -1, c, NULL, lang); }
 void asssubs_close(void) {
-  shown_clear(); if (!cur) return;
+  shown_clear(); gotFrame = 0; if (!cur) return;
   Inst *A = cur; cur = NULL;
   pthread_mutex_lock(&A->mu); int ended = A->dead == 2; A->dead = 1; pthread_cond_signal(&A->cv); pthread_mutex_unlock(&A->mu); /* it never touches the reader after this */
   if (ended) { frame_free(A->pending); free(A->script); pthread_mutex_destroy(&A->mu); pthread_cond_destroy(&A->cv); free(A); }
 }
 int asssubs_on(void) { return cur != NULL; }
+int asssubs_ready(void) { return cur && gotFrame; }
 int asssubs_too_slow(void) {
   if (!cur || failSaid) return 0; pthread_mutex_lock(&cur->mu); int f = cur->fail; pthread_mutex_unlock(&cur->mu);
   if (f) failSaid = 1; return f;
@@ -260,7 +265,7 @@ void asssubs_tick(double t, double rate, int playing, double fps, float vx, floa
   if (!f) return;
   if (f->posOnly && f->n == shown.n) { for (int i = 0; i < f->n; i++) { shown.p[i].x = f->p[i].x; shown.p[i].y = f->p[i].y; } frame_free(f); return; } /* only the places moved */
   if (f->posOnly) { frame_free(f); return; } /* (a move for a frame that never came: the next whole one follows) */
-  shown_clear(); shown.n = f->n; shown.p = f->p; shown.fw = f->fw; shown.fh = f->fh; f->p = NULL; f->n = 0; free(f);
+  shown_clear(); gotFrame = 1; shown.n = f->n; shown.p = f->p; shown.fw = f->fw; shown.fh = f->fh; f->p = NULL; f->n = 0; free(f);
   shown.s = calloc(shown.n ? shown.n * 4 : 1, sizeof *shown.s); shown.ns = calloc(shown.n ? shown.n : 1, sizeof *shown.ns);
   for (int i = 0; i < shown.n; i++) upload(i);
 }

@@ -16,6 +16,8 @@ void   video_load_timed(const char *base, double durSec);
 void   video_unload(void);                   /* releases the decoder now */
 void   video_play(void);
 void   video_pause(void);
+void   video_set_rate(float rate);
+int    video_rate_refused(void);              /* 1 once after the platform refused the speed asked (it plays at 1x again) */           /* the playback speed (0.5-2, 1 normal): kept over loads until set again; the sound keeps its pitch where the platform can */
 void   video_seek(double sec);
 double video_time(void);
 double video_duration(void);                 /* 0 while unknown */
@@ -52,9 +54,11 @@ VidPlaneCaps video_plane_caps(void);
    whole screen is safe: webOS 3/4 read a partial rectangle in the TV's own display space (1280x720 on a 2018 set,
    whatever the app's surface), one outside it shows sound over a black screen */
 int    video_partial_plane(void);
+void   video_plane_again(void);   /* the same window or crop sent to the TV again (weak no-op where a platform has none) */
 int    video_set_crop(int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh);
 void   video_set_surface(int w, int h);      /* the drawable's size: the plane's rectangle is read in its pixels */
 int    video_audio_unsupported(void);        /* 1 when the TV plays the picture but not this audio track */
 int    video_edge_colors(uint32_t *out4); /* the picture's left, top, right, bottom colours (0xffRRGGBB) when the platform can see its frames; 0 when not (a TV's hardware plane) */
 void   video_pump(void);                     /* delivers the platform's events; call per frame */
+void   video_ss_tick(void);                  /* the TV's screen-saver request, asked for as soon as it can be: call per frame from the start */
 #endif

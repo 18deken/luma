@@ -3,6 +3,7 @@
    never touched. A hidden episode is shown clear once asked (OK on it) until its page is left. */
 #ifndef SB_SPOIL_H
 #define SB_SPOIL_H
+#include <stdint.h>
 int  spoil_mode(void);                                 /* 0 off, 1 pictures blurred, 2 pictures blurred and descriptions hidden */
 /* whether episode vid of a series is hidden: not watched, not the series' place, not nextVid (the next to watch, when
    the caller knows it), not shown clear on request */
@@ -18,4 +19,8 @@ void spoil_picture(const char *src, float x, float y, float w, float h, float r)
 /* its mark: the crossed eye in a round glass of diameter d centred there; hint 0..1 opens it into OK to show and where the
    setting is, nudge 0..1 a small peek of the eye */
 void spoil_mark(float cx, float cy, float d, float hint, float nudge);
+/* "Blur pictures and text": a hidden episode's words drawn out of focus, as wide and as many lines as they would be: the
+   text made at a seventh of its size and drawn up (one soft quad a line, four faint passes a hair apart), so its shape reads and
+   its words don't. Same arguments as text_draw_wrapped; returns its lines */
+int  spoil_text(const char *t, float x, float y, float maxW, int maxLines, int px, int weight, uint32_t color, int align, float lineH);
 #endif

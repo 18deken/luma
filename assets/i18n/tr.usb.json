@@ -9,5 +9,7 @@
   "USB drive found": "USB sürücü bulundu",
   "Set up": "Kur",
   "Restart the TV for USB": "USB için TV'yi yeniden başlatın",
-  "Why": "Neden"
+  "Why": "Neden",
+  "USB not available": "USB kullanılamıyor",
+  "This TV doesn't give apps its USB drives, even after a restart": "Bu TV, uygulamalara USB sürücülerini vermiyor, yeniden başlatmadan sonra da"
 }

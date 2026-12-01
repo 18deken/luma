@@ -9,6 +9,7 @@
 # site folder, then commit and push it yourself. The version must go up every time.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export SB_RELEASE=1 # (built for people: development-only switches, such as the launch params devPlay, are left out)
 VER="${1:?usage: tools/release.sh VERSION [site-dir]}"
 SITE="${2:-$ROOT/../stremioorigin-site}"
 ID=tv.stremioorigin.app

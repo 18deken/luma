@@ -11,6 +11,7 @@ void asssubs_open(MkvSession *mkv, int n, const char *url, const char *lang);
 void asssubs_open_script(const char *script, const char *lang);
 void asssubs_close(void);                           /* before the reader is closed; the thread finishes on its own */
 int  asssubs_on(void);
+int  asssubs_ready(void);                           /* on, and its first frame has come (until then, the file's fonts still loading, the lines are drawn plain) */
 /* per frame while on: the subtitle time (seconds, on the script's own timeline: the viewer's delay and a sync applied),
    rate: script seconds per second of film (a sync's speed fix; 1 otherwise), whether it runs, the picture's rate and
    where it sits (layout units) with its own size; scale: the viewer's subtitle size (1 = 100 %) */

@@ -226,7 +226,7 @@ static void hub_draw_body(void);
 static void reach_mark(float x, float y, const char *id) {
   static float k3[3]; static char kid[SB_ID]; if (id && strcmp(kid, id)) { snprintf(kid, sizeof kid, "%s", id); k3[0] = k3[1] = k3[2] = 0; } /* (from nothing for each channel) */
   int st = id ? live_reach(id) : 0; if (id && (H.inPlayer ? !strcmp(id, H.playing) : !strcmp(id, lpk_full_id()))) st = 1;
-  live_mark(x, y, 1, 0, k3, st);
+  live_mark(x, y, 1, 0, k3, st, 0, 0);
 }
 /* opened from Home: a channel switching on, a bright line across the middle, then it opens up and the hub is in it */
 #define IN_LINE 0.2

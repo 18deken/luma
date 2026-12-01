@@ -106,12 +106,15 @@ static float hints_w(int hasGh) { float w = key_hint(-9999, -9999, K_BACK, T("Cl
 static float balanced_w(const char *s, float maxW, int px, int wt, float tr) { int n = text_wrap_count(s, maxW, 9, px, wt, tr); if (n <= 1) return maxW;
   float lo = maxW * 0.5f, hi = maxW; for (int i = 0; i < 9; i++) { float m = (lo + hi) / 2; if (text_wrap_count(s, m, 9, px, wt, tr) <= n) hi = m; else lo = m; } return hi + 2; }
 static float stag(double t, int k) { float e = (float)((t - 0.06 - 0.07 * k) / 0.38); e = e < 0 ? 0 : e > 1 ? 1 : e; return ease_apply(EASE_OUT, e); } /* (each piece in after the one before) */
+static void card_body(float a, int rtl, int al, double t); static int picNoKeys; /* (the guide's picture: its own keys say what they do there) */
 static void draw(void) {
   if (!C.open) return; /* (closed: nothing drawn and no hit areas left behind; the app keeps drawing an overlay it has shown, and the closed card's invisible buttons ate taps on the page under them. C.open lasts until the fade has played) */
   if (C.closing) fadeDraws++;
   float a = ease_apply(EASE_OUT, C.in.v); int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; double t = C.closing ? 9 : app_now() - C.openAt;
   /* Home frosted behind, Settings' glows over it, leaning with every press */
   gfx_opacity_push(a); sglass_draw(&glass, 0, 0, SB_W, SB_H, 0); gfx_rect(0, 0, SB_W, SB_H, col_alpha(PAGE, 0.86f)); orbs_draw(&C.co, 0.9f); gfx_opacity_pop();
+  card_body(a, rtl, al, t); }
+static void card_body(float a, int rtl, int al, double t) { /* the card itself (the guide's picture of it draws this alone) */
   float x = SB_W / 2 - CW / 2, y = SB_H / 2 - CH / 2, sc = 0.965f + 0.035f * a;
   gfx_opacity_push(a); gfx_scale_push(sc, sc, SB_W / 2, SB_H / 2);
   gfx_shadow(x, y + 24, CW, CH, 44, 60, BLACK_A(120)); gfx_rrect(x, y, CW, CH, 44, RGBA(30, 26, 44, 220)); orbs_draw_in(&C.co, 0.35f, x, y, CW, CH, 44); gfx_rrect_v(x, y, CW, CH, 44, WHITE_A(22), WHITE_A(4)); gfx_ring(x, y, CW, CH, 44, 1.2f, WHITE_A(40));
@@ -129,7 +132,7 @@ static void draw(void) {
   if (!noText) { float e = stag(t, 1); gfx_opacity_push(e); text_draw_wrapped(tt, tx, ty + 10 * (1 - e), tw1, 2, TPX, 800, WHITE_A(255), -0.5f, al, TLH); gfx_opacity_pop(); } ty += n1 * TLH + 20;
   if (!noText) { float e = stag(t, 2); gfx_opacity_push(e); text_draw_wrapped(ln, tx, ty + 10 * (1 - e), tw2, 3, MPX, 500, WHITE_A(232), 0, al, MLH); gfx_opacity_pop(); } ty += n2 * MLH + 52;
   /* the keys' hints: OK turns the codes over (it names the other one), Back closes, Don't show again */
-  if (!noText) { float e = stag(t, 3); gfx_opacity_push(e); float hy = ty + HH / 2 + 10 * (1 - e), hx = tx;
+  if (!noText && !picNoKeys) { float e = stag(t, 3); gfx_opacity_push(e); float hy = ty + HH / 2 + 10 * (1 - e), hx = tx;
     gfx_scale_push(HS, HS, tx, hy); float w = 0;
     if (C.gh[0]) { const char *l0 = ok_label(0), *l1 = ok_label(1); float s = C.sel.v; /* (the label turns with the code) */
       float w0 = key_hint(-9999, -9999, K_OK, l0, 0, 0), w1 = key_hint(-9999, -9999, K_OK, l1, 0, 0); w = w0 + (w1 - w0) * s;
@@ -159,6 +162,13 @@ static void draw(void) {
     gfx_opacity_pop(); }
   gfx_scale_pop(); gfx_opacity_pop(); }
 static Screen card = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
+/* the guide's picture of it: the card as it draws it (its words and the codes, its keys left to the guide; sel 0..1: which code shows), t
+   seconds after it came in, over whatever the picture has under it; the card itself is left as it was */
+void supportcard_picture(float sel, double t) {
+  static __typeof__(C) keep; keep = C; int hn = hit_count();
+  C.open = 1; C.closing = 0; C.pressAt = 0; C.openAt = app_now() - t; C.fs.never = 0; tween_set(&C.sel, sel); tween_set(&C.ringA, 1); tween_set(&C.nvA, 0); memset(&C.nudge, 0, sizeof C.nudge); memset(&C.co, 0, sizeof C.co);
+  shown_url(welcome_support_url(), C.urlS, sizeof C.urlS); snprintf(C.url, sizeof C.url, "%s", welcome_support_url()); snprintf(C.gh, sizeof C.gh, "%s", welcome_github_url()); shown_url(C.gh, C.ghS, sizeof C.ghS);
+  picNoKeys = 1; card_body(1, app_rtl(), app_rtl() ? ALIGN_RIGHT : ALIGN_LEFT, t); picNoKeys = 0; hit_trim(hn); C = keep; }
 
 /* development: SB_SUPCARD_FIT=1: every language's words measured against the card: the title in 2 lines, the line in
    3, the three keys' hints (OK, Back, Don't show again) in one row in the words' column; prints each that does not fit,

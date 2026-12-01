@@ -69,16 +69,18 @@ typedef struct Req {
   int status; unsigned char *body; size_t len, cap; int cancelled, done;
   int size; double total;  /* net_size: only the headers are read */
   int file;                /* net_file: url is a local path */
+  double startMs;          /* when a worker took it (monotonic ms): net_running_ms */
   struct Req *next;
 } Req;
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
-static Req *queue, *queueTail, *slowQ, *slowTail, *finished, *inflight[8], *fqueue, *fqueueTail;
+static Req *queue, *queueTail, *slowQ, *slowTail, *finished, *inflight[11], *fqueue, *fqueueTail;
 static pthread_cond_t slowCv = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t fcv = PTHREAD_COND_INITIALIZER;
 static unsigned nextId = 1; static int npending;
-#define WORKERS 8   /* 0-4 take the quick requests (catalogs, details, the account); 5-7 the slow ones (stream addons, up to
-                       45 s each): details never wait behind a debrid addon thinking */
+#define WORKERS 11  /* 0-4 take the quick requests (catalogs, details, the account); 5-10 the slow ones (stream addons, up to
+                       60 s each): details never wait behind a debrid addon thinking. Six, not three: the official apps ask
+                       every stream addon at once, and three made the fourth addon onward wait behind the slow ones */
 #define SLOW0 5
 
 static size_t on_data(char *p, size_t s, size_t n, void *ud) {
@@ -194,8 +196,8 @@ static void perform(Req *r) {
   int keep; CURL *c = thread_handle(&keep); if (!c) { r->status = 0; return; }
   struct curl_slist *hs = NULL;
   f_easy_setopt(c, CURLOPT_URL, r->url); f_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data); f_easy_setopt(c, CURLOPT_WRITEDATA, r); struct curl_slist *pin = ts_pin(c, r->url);
-  f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); f_easy_setopt(c, CURLOPT_MAXREDIRS, 8L); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-  f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, r->timeoutMs > 0 ? r->timeoutMs : 20000L);
+  f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); f_easy_setopt(c, CURLOPT_MAXREDIRS, 10L); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); /* (10: as the official Android app) */
+  f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, r->timeoutMs > 20000 ? 15000L : 8000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, r->timeoutMs > 0 ? r->timeoutMs : 20000L); /* (a slow request, a stream addon waking a sleeping host: 15 s to connect) */
   f_easy_setopt(c, CURLOPT_USERAGENT, ua()); if (!r->size) f_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, "");
   if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
   if (r->size) { f_easy_setopt(c, CURLOPT_TIMEOUT_MS, 10000L); f_easy_setopt(c, CURLOPT_HEADERFUNCTION, on_header); f_easy_setopt(c, CURLOPT_HEADERDATA, r); f_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_size_data); hs = f_slist_append(hs, "Range: bytes=0-0"); }
@@ -212,7 +214,7 @@ static void perform(Req *r) {
   thread_handle_done(c, keep); if (hs) f_slist_free_all(hs); if (pin) f_slist_free_all(pin);
 }
 static void parse_body(Req *r) {
-  if (r->body && r->len > 1 && r->len < 16u * 1024 * 1024 && r->status >= 200 && r->status < 300) { const unsigned char *b = r->body; while (*b == ' ' || *b == '\n' || *b == '\r' || *b == '\t') b++; if (*b == '{' || *b == '[') r->json = cJSON_ParseWithLength((const char *)r->body, r->len); }
+  if (r->body && r->len > 1 && r->len < 16u * 1024 * 1024 && r->status >= 200 && r->status < 300) { const unsigned char *b = r->body; if (b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) b += 3; /* (a UTF-8 byte-order mark, as some scrapers send: the browser drops it) */ while (*b == ' ' || *b == '\n' || *b == '\r' || *b == '\t') b++; if (*b == '{' || *b == '[') r->json = cJSON_ParseWithLength((const char *)r->body, r->len); }
 }
 /* disk copies get a thread of their own: behind six stream addons (45 s each) a cached title page would wait as long */
 static void *file_worker(void *arg) { plat_thread_background(5);
@@ -246,7 +248,7 @@ static void *worker(void *arg) { plat_thread_background(5);
     pthread_mutex_lock(&mu);
     if (slot >= SLOW0) while (!slowQ) pthread_cond_wait(&slowCv, &mu); else while (!queue) pthread_cond_wait(&cv, &mu);
     Req *r; if (slot >= SLOW0) { r = slowQ; slowQ = r->next; if (!slowQ) slowTail = NULL; } else { r = queue; queue = r->next; if (!queue) queueTail = NULL; }
-    r->next = NULL; inflight[slot] = r;
+    r->next = NULL; inflight[slot] = r; { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); r->startMs = ts.tv_sec * 1e3 + ts.tv_nsec / 1e6; }
     pthread_mutex_unlock(&mu);
     if (!r->cancelled) { perform(r);
       /* a JSON answer is parsed here, off the drawing thread (catalogs, metadata, streams: tens of ms each on a TV) */
@@ -284,6 +286,7 @@ static void ssl_locks(void) {
 }
 #endif
 int net_init(const char *ca) {
+  static int done; if (done) return 1; done = 1; /* (once: the crash report may start it early, before the window) */
   (void)ua(); /* made once here, before any worker thread reads it */
   if (!resolve()) return 0;
 #ifndef SB_MAC
@@ -340,6 +343,11 @@ void net_cancel(unsigned id) {
   pthread_mutex_unlock(&mu);
 }
 int net_pending(void) { return npending; }
+int net_running_ms(unsigned id) {
+  int ms = -1; struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double now = ts.tv_sec * 1e3 + ts.tv_nsec / 1e6;
+  pthread_mutex_lock(&mu);
+  for (int i = 0; i < WORKERS; i++) if (inflight[i] && inflight[i]->id == id) { ms = (int)(now - inflight[i]->startMs); break; }
+  pthread_mutex_unlock(&mu); return ms; }
 /* parsed answers are freed on a thread of their own: deleting a catalog's tree (thousands of small blocks, made by a
    worker) took 10-25 ms of a frame on the TV */
 typedef struct JF { cJSON *j; struct JF *next; } JF;
@@ -392,6 +400,22 @@ unsigned char *net_fetch_sync_hdr(const char *url, const char *hdr, size_t *len,
   *status = rc == CURLE_OK ? (int)code : 0; *len = r.len;
   if (*status != 200 && *status != 206) { free(r.body); return NULL; }
   return r.body;
+}
+
+/* a POST that blocks (its own handle, nothing shared with the other requests): for the crash report, which may run
+   before the app's own requests start. The status (0: no answer); nothing is kept of the answer */
+int net_post_sync(const char *url, const char *const *headers, const void *body, size_t len, int timeoutMs) {
+  if (!f_easy_init) return 0; CURL *c = f_easy_init(); if (!c) return 0;
+  struct curl_slist *hs = NULL; for (int i = 0; headers && headers[i]; i++) hs = f_slist_append(hs, headers[i]);
+  Req r; memset(&r, 0, sizeof r);
+  f_easy_setopt(c, CURLOPT_URL, url); f_easy_setopt(c, CURLOPT_POST, 1L); f_easy_setopt(c, CURLOPT_POSTFIELDS, body); f_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)len);
+  if (hs) f_easy_setopt(c, CURLOPT_HTTPHEADER, hs);
+  f_easy_setopt(c, CURLOPT_WRITEFUNCTION, on_data); f_easy_setopt(c, CURLOPT_WRITEDATA, &r); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
+  f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 6000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeoutMs); f_easy_setopt(c, CURLOPT_USERAGENT, ua());
+  if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath);
+  CURLcode rc = f_easy_perform(c); long code = 0; f_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
+  f_easy_cleanup(c); if (hs) f_slist_free_all(hs); free(r.body);
+  return rc == CURLE_OK ? (int)code : 0;
 }
 
 /* ---- a download read as it arrives (worker threads only: it blocks) ---------------------------- */

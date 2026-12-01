@@ -11,14 +11,28 @@ typedef struct { int maxRes, hdr, dv, av1, dts, truehd; } TvCaps;   /* dts: 1 on
 const TvCaps *best_caps(void);         /* the kept answer, or NULL when never asked */
 /* what playback taught about this TV, kept for good in tvCaps2: "dts" (its decoder plays DTS: an error 200 on a
    DTS track says no, a DTS track playing 3 s without one says yes), "hlsHevcOk" (HEVC inside the local HLS
-   stream plays), "dv81Hls" (a profile 7 picture converted to 8.1 shows as Dolby Vision, not HDR10). -1 while not known */
+   stream plays), "dv81Hls" (a profile 7 picture converted to 8.1 shows as Dolby Vision, not HDR10), "dv5Hls" (a profile 5 picture from
+   the local stream shows as Dolby Vision). -1 while not known */
 int  best_learned(const char *what);
 void best_learn(const char *what, int yes);
+/* formats this TV refused, taught by playback: a refusal is put down to the one format the stream names that is the
+   likeliest cause; from the second refusal (two streams) that format is avoided, as if the TV had said it can't; one
+   that then plays is forgiven. Kept beside the TV's answers (tvCaps2: refAv1 ...), across restarts */
+enum { FMT_AV1 = 1, FMT_HEVC10 = 2, FMT_DV = 4, FMT_4K = 8, FMT_HDR = 16 };
+int  best_fmt_of(const char *label);    /* the formats a stream's name and file name say it is */
+int  best_fmt_blame(const char *label); /* the one its refusal is put down to (0: it names none) */
+void best_fmt_refused(int fmt);
+void best_fmt_played(int fmts);         /* these played: their refusals forgotten */
+int  best_fmt_avoided(int fmt);
+const char *best_fmt_word(int fmt);     /* "AV1", "HEVC 10-bit"... (for the log) */
+int  best_tv_lacks_dts(void); /* (#43) an LG set of 2025 or later (webOS 25+, its model's year known): no DTS decoder, though it plays the picture without a word */
 int  best_dts_mode(void);   /* Settings > Audio > DTS sound: 0 auto, 1 convert, 2 off (the TV plays it) */
 /* asks once (two luna calls on a worker, then kept); cb on the main thread, at once when already known */
 void best_caps_probe(void (*cb)(const TvCaps *c, void *ud), void *ud);
 
 /* ---- the line ---- */
+void best_ctx(void);
+void best_tv_configs(char *snd, size_t sc, char *pic, size_t pc); /* the TV's model configs on sound and on picture, as it lists them ("?" none to say) */                    /* "[ctx] tv": the TV's abilities and lessons, for the reports (on a change) */
 double best_net_mbps(void);            /* the last measured speed, 0 = never measured */
 int  best_speed_busy(void);
 double best_speed_live(void);          /* the running test's speed so far in Mbps (0 before it has one) */

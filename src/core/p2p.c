@@ -5,6 +5,9 @@
 #include "core/store.h"
 #include "core/i18n.h"
 #include "core/usb.h"
+#include "core/net.h"
+#include "core/httpd.h"
+#include "cJSON.h"
 #include <SDL2/SDL.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -66,6 +69,23 @@ typedef struct {
 } Prof;
 static Prof PF;
 static const char *loc_name(int l) { return l == LOC_FLASH ? "flash" : l == LOC_RAM ? "memory" : l == LOC_USB ? "usb" : "disk"; }
+/* storage for the reports ("[ctx] storage ...", in whole GB so a drive filling up doesn't write a line a second; never
+   the drive's label, which can be a person's name): the USB drive (its filesystem, room, whether the window may use it, or
+   why the app can't), where the torrent window lives and its size against what the film wants, and how often it moved */
+static int pfMoves;
+void p2p_storage_ctx(void) { extern void crashrep_ctx(const char *topic, const char *fmt, ...); UsbDrive d, c; char u[300], w[300], seen[600] = "", mp[300], nm[64] = "";
+  int on = usb_cache_on(&c), have = usb_drive(&d); usb_seen(seen, sizeof seen);
+  /* the drive: where this system mounted it, what it is, whether the app may use it; then every place a drive was seen at */
+  if (have) { usb_mask_path(d.mnt, d.name, mp, sizeof mp); snprintf(u, sizeof u, "%s at %s, %ld of %ld GB free, %s, %s", d.fs, mp, d.freeMb / 1024, d.totalMb / 1024, d.punch ? "hole punching" : "segment files", on ? "used for torrents" : "not switched on"); }
+  else if (usb_blocked()) snprintf(u, sizeof u, "kept from apps by the TV");
+  else if (usb_unreachable(nm, sizeof nm)) snprintf(u, sizeof u, "on the TV, out of the app's reach (plugged in after it started)");
+  else snprintf(u, sizeof u, "none");
+  crashrep_ctx("usb", "%s%s%s", u, seen[0] ? " \xc2\xb7 seen: " : "", seen);
+  /* the torrent window: where it lives (its path, the drive's name masked) and its size against what the film wants */
+  if (PF.root[0]) { usb_mask_path(PF.root, have ? d.name : "", mp, sizeof mp); snprintf(w, sizeof w, "window in %s at %s, %ld MB now (the film wants %ld, up to %ld)%s", loc_name(PF.loc), mp, PF.window, PF.target, PF.budget < PF.wmax ? PF.budget : PF.wmax, PF.lowStorage ? ", low storage" : ""); }
+  else snprintf(w, sizeof w, "no torrent window yet");
+  char rc[48] = "RAM ?, CPUs ?"; if (PF.memTotal > 0) snprintf(rc, sizeof rc, "RAM %d MB, %d CPU(s)", PF.memTotal, PF.cpus); /* (known once the engine has looked) */
+  crashrep_ctx("storage", "%s \xc2\xb7 %s \xc2\xb7 moved %d time(s)", w, rc, pfMoves); }
 /* a move of the window to another place, worked out on a thread and applied by p2p_pump */
 static int relocating; static volatile int relocReady; static Prof relocTo; static double relocAt, relocLook; static unsigned relocSerial;
 
@@ -93,7 +113,7 @@ static int load(void) {
   E = get(); fprintf(stderr, "[p2p] engine %s\n", E->version());
   return 1;
 }
-int p2p_available(void) { if (E) return 1; char p[1200]; lib_path(p, sizeof p); return access(p, R_OK) == 0; }
+int p2p_available(void) { if (E || p2p_server_set()) return 1; char p[1200]; lib_path(p, sizeof p); return access(p, R_OK) == 0; }
 
 static void rm_tree(const char *dir) {
   DIR *d = opendir(dir); if (!d) return; struct dirent *e; char p[1400];
@@ -266,7 +286,7 @@ static void *engine_start(void *a) { plat_thread_background(5); (void)a; /* libt
   if (r) { snprintf(engErr, sizeof engErr, "%s", E->error(NULL)); ENG_SET(ENG_FAILED); return NULL; }
   apply_memory_settings();
   fprintf(stderr, "[p2p] engine on: window %ld MB in %s, piece cache %llu MB, upload %llu KB/s, tier %d\n", PF.window, loc_name(PF.loc),
-    (unsigned long long)(mem_cache_bytes() / MB), (unsigned long long)(upload_bps() / 1024), PF.tier);
+    (unsigned long long)(mem_cache_bytes() / MB), (unsigned long long)(upload_bps() / 1024), PF.tier); p2p_storage_ctx();
   ENG_SET(ENG_ON);
   return NULL;
 }
@@ -295,7 +315,7 @@ static void watch_usb(double t) {
     if (E->relocate(n.root, (uint64_t)n.seg * MB)) { fprintf(stderr, "[p2p] window could not move to %s\n", n.root); return; }
     char *old = strdup(PF.root); int was = PF.loc; long ww = PF.window;
     PF = n; snprintf(cacheDir, sizeof cacheDir, "%s", PF.root); E->window((uint64_t)PF.window * MB); A.lastWatch = 0; relocAt = now_s();
-    fprintf(stderr, "[p2p] window moved from %s to %s (%s), %ld -> %ld MB%s\n", loc_name(was), loc_name(PF.loc), PF.root, ww, PF.window, A.ih[0] ? ", while playing" : "");
+    fprintf(stderr, "[p2p] window moved from %s to %s (%s), %ld -> %ld MB%s\n", loc_name(was), loc_name(PF.loc), PF.root, ww, PF.window, A.ih[0] ? ", while playing" : ""); pfMoves++; p2p_storage_ctx();
     pthread_t th; if (old && !pthread_create(&th, NULL, rm_later, old)) pthread_detach(th); else free(old);
     return; }
   unsigned s = usb_serial(); if (s == relocSerial && t < relocLook) return; relocSerial = s; relocLook = t + 1;
@@ -340,6 +360,66 @@ void p2p_player_switching(void) {
   if (was[0] && E && ENG() == ENG_ON) { snprintf(keepIh, sizeof keepIh, "%s", was); keepAt = now_s(); fprintf(stderr, "[p2p] switching sources: %s kept for the next one\n", was); } else if (!was[0]) keepIh[0] = 0;
   memset(&A, 0, sizeof A); idleSince = now_s();
 }
+/* ---- a torrent server (Settings > Playback > Torrent server, this device only): a stremio-service elsewhere (a Raspberry
+   Pi, a computer) downloads the torrent and serves the film; this device only plays its address. Its own API, as
+   Stremio's apps use it: POST <srv>/<ih>/create (the trackers to look on), <srv>/<ih>/stats.json until the file list
+   is known, the film at <srv>/<ih>/<idx>, <srv>/<ih>/remove when it is left. Not reached: the torrent is played here,
+   as without a server ---- */
+static struct { int on, stage, tries; char srv[300], ih[41], playing[41]; unsigned req; double t0, nextAt, statsAt; int peers; double speed; } RM;
+/* the address from the phone page: taken on the web server's thread, kept by the main thread's pump */
+static pthread_mutex_t tsMu = PTHREAD_MUTEX_INITIALIZER; static char tsNew[300]; static int tsHas; static unsigned tsGen;
+static int ts_from_phone(const char *v) {
+  char t[300]; size_t n = 0; while (*v == ' ') v++; snprintf(t, sizeof t, "%s", v); n = strlen(t); while (n && (t[n - 1] == ' ' || t[n - 1] == '/')) t[--n] = 0;
+  if (n) { const char *h = !strncmp(t, "http://", 7) ? t + 7 : !strncmp(t, "https://", 8) ? t + 8 : t; if (!*h || strlen(h) > 250) return 0;
+    for (const char *c = h; *c; c++) if (!(isalnum((unsigned char)*c) || strchr(".-:_[]%", *c))) return 0; } /* (a host, an address, a port: nothing else) */
+  pthread_mutex_lock(&tsMu); snprintf(tsNew, sizeof tsNew, "%s", t); tsHas = 1; pthread_mutex_unlock(&tsMu); return 1; }
+void p2p_server_init(void) { httpd_set_ts_handler(ts_from_phone); }
+unsigned p2p_server_gen(void) { return tsGen; }
+int p2p_server_set(void) { const char *v = store_get("torrentServer", ""); return v && v[0]; }
+static void server_url(char *out, size_t cap) { const char *v = store_get("torrentServer", ""); size_t n;
+  snprintf(out, cap, "%s%s", strncmp(v, "http://", 7) && strncmp(v, "https://", 8) ? "http://" : "", v); n = strlen(out); while (n && out[n - 1] == '/') out[--n] = 0; }
+static void remote_fallback(const char *why) { /* not reached: the torrent here, as without a server */
+  fprintf(stderr, "[p2p] torrent server: %s, playing it here\n", why); RM.on = 0; RM.stage = 0;
+  extern void toast(const char *, int, const char *); toast(T("Torrent server not reachable: playing here"), 3000, NULL); }
+static int pick_file(const sbe_file *f, int n, int want);
+static void on_remote_stats(int st, const unsigned char *b, size_t n, void *ud);
+static void remote_ask_stats(void) { char u[400]; snprintf(u, sizeof u, "%s/%s/stats.json", RM.srv, RM.ih); RM.req = net_get_timeout(u, 6000, on_remote_stats, (void *)(uintptr_t)RM.req + 1); }
+static void on_remote_stats(int st, const unsigned char *b, size_t n, void *ud) { (void)n; (void)ud;
+  if (!RM.on || RM.stage != 2) return; cJSON *j = st == 200 ? net_json(b) : NULL; const cJSON *fl = cJSON_GetObjectItemCaseSensitive(j, "files");
+  if (!cJSON_IsArray(fl) || !cJSON_GetArraySize(fl)) { net_json_free(j); if (st != 200 && ++RM.tries > 3) remote_fallback("no answer"); else if (now_s() - RM.t0 > 60) { RM.on = 0; fail(T("No peers found for this torrent")); } else RM.nextAt = now_s() + 1; return; }
+  static sbe_file files[512]; int k = 0; const cJSON *f; cJSON_ArrayForEach(f, fl) { if (k >= 512) break; const cJSON *pa = cJSON_GetObjectItemCaseSensitive(f, "path"), *na = cJSON_GetObjectItemCaseSensitive(f, "name"), *ln = cJSON_GetObjectItemCaseSensitive(f, "length");
+    snprintf(files[k].path, sizeof files[k].path, "%s", cJSON_IsString(pa) ? pa->valuestring : cJSON_IsString(na) ? na->valuestring : ""); files[k].size = cJSON_IsNumber(ln) ? (uint64_t)ln->valuedouble : 0; k++; }
+  net_json_free(j);
+  int idx = pick_file(files, k, R.want);
+  if (idx < 0) { RM.on = 0; fail(T("The file isn’t in this torrent pack")); return; }
+  char url[600]; snprintf(url, sizeof url, "%s/%s/%d", RM.srv, RM.ih, idx); snprintf(RM.playing, sizeof RM.playing, "%s", RM.ih); RM.stage = 3; RM.on = 0; RM.peers = 0; RM.speed = 0; RM.statsAt = now_s() + 2;
+  P2pCb cb = R.cb; void *cbud = R.ud; uint64_t size = files[idx].size; R.on = 0; R.status[0] = 0;
+  fprintf(stderr, "[p2p] torrent server: %d file(s), playing #%d (%llu MB) after %.1f s\n", k, idx, (unsigned long long)(size >> 20), now_s() - RM.t0);
+  if (cb) cb(cbud, url, NULL, size); }
+static void on_remote_create(int st, const unsigned char *b, size_t n, void *ud) { (void)b; (void)n; (void)ud;
+  if (!RM.on || RM.stage != 1) return;
+  if (st <= 0 || st >= 500) { remote_fallback(st <= 0 ? "no answer" : "an error"); return; }
+  RM.stage = 2; RM.nextAt = 0; } /* (its file list next) */
+static void remote_start(void) { /* the torrent asked of the server: its trackers, the addon's and the public ones */
+  server_url(RM.srv, sizeof RM.srv); snprintf(RM.ih, sizeof RM.ih, "%s", R.ih); RM.on = 1; RM.stage = 1; RM.tries = 0; RM.t0 = now_s();
+  cJSON *o = cJSON_CreateObject(), *t = cJSON_AddObjectToObject(o, "torrent"), *ps = cJSON_AddObjectToObject(o, "peerSearch"), *src = cJSON_AddArrayToObject(ps, "sources");
+  cJSON_AddStringToObject(t, "infoHash", R.ih); cJSON_AddNumberToObject(ps, "min", 40); cJSON_AddNumberToObject(ps, "max", 150);
+  { char d[64]; snprintf(d, sizeof d, "dht:%s", R.ih); cJSON_AddItemToArray(src, cJSON_CreateString(d)); }
+  for (const char *q = strstr(R.magnet, "&tr="); q; q = strstr(q + 4, "&tr=")) { const char *v = q + 4, *e = strchr(v, '&'); int l = e ? (int)(e - v) : (int)strlen(v); char dec[512]; int k = 0;
+    for (int i = 0; i < l && k < 500; i++) { if (v[i] == '%' && i + 2 < l) { dec[k++] = (char)(hexval(v[i + 1]) * 16 + hexval(v[i + 2])); i += 2; } else dec[k++] = v[i]; } dec[k] = 0;
+    char tr[540]; snprintf(tr, sizeof tr, "tracker:%s", dec); cJSON_AddItemToArray(src, cJSON_CreateString(tr)); }
+  cJSON_AddObjectToObject(o, "guessFileIdx"); char *body = cJSON_PrintUnformatted(o); cJSON_Delete(o);
+  char u[400]; snprintf(u, sizeof u, "%s/%s/create", RM.srv, RM.ih); fprintf(stderr, "[p2p] torrent server: asked for %s\n", RM.ih);
+  RM.req = net_post_hdr_t(u, body ? body : "{}", "application/json", NULL, 8000, on_remote_create, NULL); free(body); }
+static void remote_drop(void) { /* the film left: the server lets the torrent go (it stops downloading) */
+  if (!RM.playing[0]) return; char u[400]; snprintf(u, sizeof u, "%s/%s/remove", RM.srv, RM.playing); net_get_timeout(u, 5000, NULL, NULL); fprintf(stderr, "[p2p] torrent server: %s let go\n", RM.playing); RM.playing[0] = 0; RM.stage = 0; }
+static void on_remote_live(int st, const unsigned char *b, size_t n, void *ud) { (void)n; (void)ud; if (!RM.playing[0] || st != 200) return; cJSON *j = net_json(b);
+  const cJSON *pe = cJSON_GetObjectItemCaseSensitive(j, "peers"), *sp = cJSON_GetObjectItemCaseSensitive(j, "downloadSpeed");
+  if (cJSON_IsNumber(pe)) RM.peers = (int)pe->valuedouble; if (cJSON_IsNumber(sp)) RM.speed = sp->valuedouble; net_json_free(j); }
+static void remote_pump(void) {
+  double t = now_s();
+  if (RM.on && RM.stage == 2 && t >= RM.nextAt) { RM.nextAt = t + 30; remote_ask_stats(); } /* (asked again once the answer comes: nextAt set there) */
+  if (!RM.on && RM.playing[0] && t >= RM.statsAt) { RM.statsAt = t + 2; char u[400]; snprintf(u, sizeof u, "%s/%s/stats.json", RM.srv, RM.playing); net_get_timeout(u, 4000, on_remote_live, NULL); } }
 void p2p_resolve(const char *url, P2pCb cb, void *ud) {
   { char ni[41] = ""; int k = 0; const char *u = url + 6; while (k < 40 && isxdigit((unsigned char)u[k])) { ni[k] = (char)tolower((unsigned char)u[k]); k++; } ni[k] = 0;
     if (keepIh[0]) { if (!strcmp(keepIh, ni)) fprintf(stderr, "[p2p] the same torrent as before: it goes on as it is\n"); else keep_drop(); keepIh[0] = 0; } }
@@ -361,9 +441,11 @@ void p2p_resolve(const char *url, P2pCb cb, void *ud) {
       if (isalnum((unsigned char)*s) || *s == '.' || *s == '-' || *s == '_') R.magnet[m++] = *s; else m += snprintf(R.magnet + m, sizeof R.magnet - m, "%%%02X", (unsigned char)*s); }
     R.magnet[m] = 0; }
   R.on = 1; R.stage = 0; R.status[0] = 0;
+  if (RM.playing[0]) remote_drop(); /* (the one before, on the server) */
+  if (p2p_server_set()) { remote_start(); return; } /* (a torrent server: it downloads, this device plays) */
   if (ensure_engine()) fail(T("Couldn’t start the torrent engine"));
 }
-void p2p_cancel(void) { if (!R.on) return; R.on = 0; R.status[0] = 0; R.cb = NULL; if (E && ENG() == ENG_ON) E->remove(R.ih); idleSince = now_s(); }
+void p2p_cancel(void) { if (RM.on) { RM.on = 0; RM.stage = 0; char u[400]; snprintf(u, sizeof u, "%s/%s/remove", RM.srv, RM.ih); net_get_timeout(u, 5000, NULL, NULL); } if (!R.on) return; R.on = 0; R.status[0] = 0; R.cb = NULL; if (E && ENG() == ENG_ON) E->remove(R.ih); idleSince = now_s(); }
 const char *p2p_status(void) { return R.on ? R.status : ""; }
 
 static int is_video(const char *n) { const char *d = strrchr(n, '.'); if (!d) return 0; static const char *ext[] = { ".mp4", ".mkv", ".avi", ".ts", ".m4v", ".webm", ".mov" };
@@ -382,6 +464,8 @@ static void fmt_rate(double b, char *o, size_t n) { char v[16];
   else { snprintf(v, sizeof v, "%d", (int)(b / 1e3 + 0.5)); snprintf(o, n, "%s", T1("{n} KB/s", "n", v)); } }
 static void fmt_mbs(double b, char *o, size_t n) { char v[16]; snprintf(v, sizeof v, "%.1f", b / 1e6); snprintf(o, n, "%s", T1("{n} MB/s", "n", v)); }
 int p2p_peer_line(char *out, int cap) {
+  if (RM.playing[0]) { if (!RM.peers) return 0; char sp[64], pe[16]; fmt_rate(RM.speed, sp, sizeof sp); snprintf(pe, sizeof pe, "%d", RM.peers);
+    snprintf(out, cap, "%s  \xc2\xb7  %s  \xc2\xb7  %s", T1("{n} peers", "n", pe), sp, T("Torrent server")); return 1; } /* (the server's own numbers) */
   if (!E || ENG() != ENG_ON || !A.ih[0]) return 0;
   sbe_stats st; memset(&st, 0, sizeof st); if (E->stats(&st) || !st.peers) return 0;
   char sp[64], pe[16]; fmt_rate(A.rate, sp, sizeof sp); snprintf(pe, sizeof pe, "%u", st.peers);
@@ -482,13 +566,17 @@ void p2p_shutdown(void) {
   if (ENG() == ENG_ON) { Uint32 t0 = SDL_GetTicks(); E->remove_all(); /* no torrent state left behind */ E->stop(); rm_tree(cacheDir); rmdir(cacheDir); ENG_SET(ENG_OFF); fprintf(stderr, "[p2p] engine stopped at exit in %u ms\n", SDL_GetTicks() - t0); }
 }
 void p2p_player_closed(void) {
+  remote_drop(); /* (a film from the torrent server: it lets it go) */
   keepIh[0] = 0; /* (every torrent goes below) */
   if (R.on) p2p_cancel();
   if (E && ENG() == ENG_ON) E->remove_all(); /* the engine deletes each torrent's payload with it */
   memset(&A, 0, sizeof A); idleSince = now_s();
 }
 void p2p_pump(void) {
-  usb_pump();
+  usb_pump(); remote_pump();
+  { pthread_mutex_lock(&tsMu); int h = tsHas; char v[300]; snprintf(v, sizeof v, "%s", tsNew); tsHas = 0; pthread_mutex_unlock(&tsMu);
+    if (h) { store_set("torrentServer", v[0] ? v : NULL); tsGen++; fprintf(stderr, "[p2p] torrent server %s\n", v[0] ? "set" : "cleared"); } } /* (its address never in the log: it is the user's network) */
+  if (RM.on) { snprintf(R.status, sizeof R.status, "%s", p2p_wait_reason(1)); return; } /* (the torrent server works on it: nothing here to start) */
   if (keepIh[0] && !R.on && now_s() - keepAt > 20) keep_drop(); /* (the next source was no torrent: the kept one goes) */
   static int swept; if (!swept) { swept = 1; __atomic_store_n(&cleaning, 1, __ATOMIC_RELEASE); pthread_t th; if (!pthread_create(&th, NULL, sweep, NULL)) pthread_detach(th); else cleaning = 0; }
   double t = now_s(); int es = ENG();

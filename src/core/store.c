@@ -11,8 +11,13 @@
 #include <SDL2/SDL.h>
 
 static char dir[1024], path[1100];
-static cJSON *root;
-static int dirty; static Uint32 dirtyAt;
+/* two trees: the root (state.json: the device, the account, and the main profile, under today's keys) and, while an
+   extra profile is in use, that person's own file. A person's keys (preferences, library, their own lists) read and
+   write the person's tree then; every other key, and every key while main is in use, the root. With one profile
+   there is only the root: nothing changes (no new key, no new file) */
+typedef struct { cJSON *j; char path[1200]; cJSON **ix; unsigned cap; int stale, dirty; Uint32 dirtyAt; } Tree;
+static Tree R = { .stale = 1 }, P = { .stale = 1 };
+static cJSON *root; /* (R.j: kept by this name for the code below) */
 
 static char *read_all(const char *p, size_t *len) {
   FILE *f = fopen(p, "rb"); if (!f) return NULL;
@@ -27,44 +32,75 @@ static int write_all(const char *p, const void *data, size_t len) {
   return rename(tmp, p) == 0;
 }
 void store_init(const char *dataDir) {
-  snprintf(dir, sizeof dir, "%s", dataDir); snprintf(path, sizeof path, "%s/state.json", dir);
+  snprintf(dir, sizeof dir, "%s", dataDir); snprintf(path, sizeof path, "%s/state.json", dir); snprintf(R.path, sizeof R.path, "%s", path);
   char *t = read_all(path, NULL); root = t ? cJSON_Parse(t) : NULL; free(t);
   if (!root) root = cJSON_CreateObject();
+  R.j = root; R.stale = 1;
   char c[1100]; snprintf(c, sizeof c, "%s/cache", dir); mkdir(c, 0755);
 }
 const char *store_data_dir(void) { return dir; }
-/* settings are read while drawing (every frame, in places): a hash index over the root, rebuilt after any change of
+/* a person's keys (see core/profiles.h): read and written in the person's own tree while an extra profile is in use */
+static const char *const PERSON[] = { "seekStep", "bingeWatch", "enableNextVideo", "nextCard", "showChapters", "seekPreviews", "seekPreviewsWait", "skipIntro",
+  "aspectMode", "bgTrailer", "bgTrailerVol", "trailerPlace", "subsLang", "subsMode", "subtitleSize", "subsFont", "subsFontAr", "subsColor", "subsOutlineColor", "subsBgStyle",
+  "subsBright", "subsPosPct", "subsPosition", "subsAssStyle", "defaultAudioTrack", "enableDefaultAudioTrack", "uiSound", "accent", "clockFormat", "spoilers",
+  "ssDelay", "uiLang", "libSort", "homeLayout", "homeScale", "homeStyle", "traktScrobble", "traktMarks", "traktCw", "traktRows",
+  "lib", "streams", "notifs", "cwHide", "upHide", "twHide", "twPbDrop", "livePins", "liveRecent", "showPrefs", "wlDay", "prevReadySeen",
+  "tasteMarks", "tasteStarts", "tasteQuiet", "tasteLast", "tasteRest", "tasteFall", "tasteCalls", "tasteListed", "tasteMoods", "tasteOffered", NULL }; /* (Taste: core/taste.h) */
+const char *store_person_key_at(int i) { return i >= 0 && i < (int)(sizeof PERSON / sizeof *PERSON) ? PERSON[i] : NULL; }
+int store_is_person_key(const char *k) { if (!k) return 0; if (!strncmp(k, "aspect_", 7) || !strncmp(k, "adOn_", 5)) return 1; /* (a film's picture size; an addon on or off: a person's, each key its own) */ for (int i = 0; PERSON[i]; i++) if (!strcmp(PERSON[i], k)) return 1; return 0; }
+int store_is_person_pref(const char *k) { if (!store_is_person_key(k) || !strncmp(k, "aspect_", 7) || !strncmp(k, "adOn_", 5)) return 0; for (int i = 0; PERSON[i]; i++) { if (!strcmp(PERSON[i], "lib")) return 0; if (!strcmp(PERSON[i], k)) return 1; } return 0; }
+static Tree *tree_of(const char *k) { return P.j && store_is_person_key(k) ? &P : &R; }
+cJSON *store_tree(int root) { return root || !P.j ? R.j : P.j; }
+/* settings are read while drawing (every frame, in places): a hash index over a tree, rebuilt after any change of
    its keys (the root is a list walked with strcmp, and the library and progress entries make it long) */
-static cJSON **ix; static unsigned ixCap; static int ixStale = 1;
 static unsigned hstr(const char *s) { unsigned h = 2166136261u; while (*s) h = (h ^ (unsigned char)*s++) * 16777619u; return h; }
-static cJSON *find(const char *k) {
-  if (!root || !k) return NULL;
-  if (ixStale) { ixStale = 0; unsigned n = (unsigned)cJSON_GetArraySize(root), cap = 64; while (cap < n * 2) cap <<= 1;
-    if (cap != ixCap) { free(ix); ix = malloc(cap * sizeof *ix); ixCap = cap; } memset(ix, 0, ixCap * sizeof *ix);
-    cJSON *it; cJSON_ArrayForEach(it, root) if (it->string) { unsigned i = hstr(it->string) & (ixCap - 1); while (ix[i] && strcmp(ix[i]->string, it->string)) i = (i + 1) & (ixCap - 1); if (!ix[i]) ix[i] = it; } }
-  unsigned i = hstr(k) & (ixCap - 1); cJSON *v;
-  while ((v = ix[i]) && strcmp(v->string, k)) i = (i + 1) & (ixCap - 1);
+static cJSON *tfind(Tree *t, const char *k) {
+  if (!t->j || !k) return NULL;
+  if (t->stale) { t->stale = 0; unsigned n = (unsigned)cJSON_GetArraySize(t->j), cap = 64; while (cap < n * 2) cap <<= 1;
+    if (cap != t->cap) { free(t->ix); t->ix = malloc(cap * sizeof *t->ix); t->cap = cap; } memset(t->ix, 0, t->cap * sizeof *t->ix);
+    cJSON *it; cJSON_ArrayForEach(it, t->j) if (it->string) { unsigned i = hstr(it->string) & (t->cap - 1); while (t->ix[i] && strcmp(t->ix[i]->string, it->string)) i = (i + 1) & (t->cap - 1); if (!t->ix[i]) t->ix[i] = it; } }
+  unsigned i = hstr(k) & (t->cap - 1); cJSON *v;
+  while ((v = t->ix[i]) && strcmp(v->string, k)) i = (i + 1) & (t->cap - 1);
   return v;
 }
+static cJSON *find(const char *k) { return tfind(tree_of(k), k); }
 static unsigned serial = 1;
 unsigned store_serial(void) { return serial; }
-static void touch(void) { dirty = 1; dirtyAt = SDL_GetTicks(); ixStale = 1; serial++; }
-const char *store_get(const char *k, const char *def) { cJSON *v = find(k); return cJSON_IsString(v) && v->valuestring ? v->valuestring : def; }
+static void (*personSetHook)(const char *k);
+void store_on_person_set(void (*f)(const char *k)) { personSetHook = f; }
+static void ttouch(Tree *t) { t->dirty = 1; t->dirtyAt = SDL_GetTicks(); t->stale = 1; serial++; }
+static void touch_key(const char *k) { ttouch(tree_of(k)); if (personSetHook && store_is_person_key(k)) personSetHook(k); }
+/* the Appearance studio's previews (screens/board.c): a value read in place of the kept one while it is shown, never saved nor synced */
+static struct { char k[32], v[64]; } prevKV[8]; static int nPrev;
+const char *store_kept(const char *k, const char *def) { cJSON *v = find(k); return cJSON_IsString(v) && v->valuestring ? v->valuestring : def; }
+const char *store_get(const char *k, const char *def) { for (int i = 0; i < nPrev; i++) if (!strcmp(prevKV[i].k, k)) return prevKV[i].v; return store_kept(k, def); }
+void store_preview(const char *k, const char *v) { int i = 0; while (i < nPrev && strcmp(prevKV[i].k, k)) i++;
+  if (!v) { if (i < nPrev) { prevKV[i] = prevKV[--nPrev]; serial++; } return; }
+  if (i == nPrev) { if (nPrev >= 8) return; nPrev++; snprintf(prevKV[i].k, sizeof prevKV[i].k, "%s", k); } else if (!strcmp(prevKV[i].v, v)) return;
+  snprintf(prevKV[i].v, sizeof prevKV[i].v, "%s", v); serial++; }
+void store_preview_clear(void) { if (nPrev) { nPrev = 0; serial++; } }
 void store_set(const char *k, const char *val) {
-  const char *cur = store_get(k, NULL); if (cur && val && !strcmp(cur, val)) return;
-  cJSON_DeleteItemFromObjectCaseSensitive(root, k); if (val) cJSON_AddStringToObject(root, k, val); touch(); }
+  const char *cur = store_kept(k, NULL); if (cur && val && !strcmp(cur, val)) return; if (!cur && !val) return;
+  cJSON *t = tree_of(k)->j; cJSON_DeleteItemFromObjectCaseSensitive(t, k); if (val) cJSON_AddStringToObject(t, k, val); touch_key(k); }
 cJSON *store_node(const char *k) { return find(k); }
-void store_set_node(const char *k, cJSON *n) { if (n && find(k) == n) { touch(); return; } /* the store's own node, changed in place */ cJSON_DeleteItemFromObjectCaseSensitive(root, k); if (n) cJSON_AddItemToObject(root, k, n); touch(); }
-void store_remove(const char *k) { if (find(k)) { cJSON_DeleteItemFromObjectCaseSensitive(root, k); touch(); } }
+void store_set_node(const char *k, cJSON *n) { if (n && find(k) == n) { touch_key(k); return; } /* the store's own node, changed in place */ cJSON *t = tree_of(k)->j; cJSON_DeleteItemFromObjectCaseSensitive(t, k); if (n) cJSON_AddItemToObject(t, k, n); touch_key(k); }
+void store_remove(const char *k) { if (find(k)) { cJSON_DeleteItemFromObjectCaseSensitive(tree_of(k)->j, k); touch_key(k); } }
+/* the root's own keys, whoever is in use: what is the account's (the real Stremio library, pulled and pushed), never a person's file */
+cJSON *store_root_node(const char *k) { return tfind(&R, k); }
+const char *store_root_get(const char *k, const char *def) { cJSON *v = tfind(&R, k); return cJSON_IsString(v) && v->valuestring ? v->valuestring : def; }
+void store_root_set(const char *k, const char *val) { const char *cur = store_root_get(k, NULL); if ((cur && val && !strcmp(cur, val)) || (!cur && !val)) return; cJSON_DeleteItemFromObjectCaseSensitive(root, k); if (val) cJSON_AddStringToObject(root, k, val); ttouch(&R); }
+void store_root_set_node(const char *k, cJSON *n) { if (n && tfind(&R, k) == n) { ttouch(&R); return; } cJSON_DeleteItemFromObjectCaseSensitive(root, k); if (n) cJSON_AddItemToObject(root, k, n); ttouch(&R); }
+void store_root_remove(const char *k) { if (tfind(&R, k)) { cJSON_DeleteItemFromObjectCaseSensitive(root, k); ttouch(&R); } }
 /* cache files are written on a thread of their own: a disk write in the middle of a frame was a long frame on the TV
    (its flash can take tens of ms) */
 #include <pthread.h>
 typedef struct CW { char path[1200]; unsigned char *data; size_t len; struct CW *next; } CW;
-static CW *cwHead, *cwTail; static pthread_mutex_t cwMu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cwCv = PTHREAD_COND_INITIALIZER; static int cwThread;
+static CW *cwHead, *cwTail; static pthread_mutex_t cwMu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cwCv = PTHREAD_COND_INITIALIZER; static int cwThread; static int cwBusy; static pthread_cond_t cwDone = PTHREAD_COND_INITIALIZER;
 static void cache_prune_soon(int failed);
 static int is_cache_path(const char *p);
 static void *cw_run(void *a) { plat_thread_background(15); (void)a;
-  for (;;) { pthread_mutex_lock(&cwMu); while (!cwHead) pthread_cond_wait(&cwCv, &cwMu); CW *w = cwHead; cwHead = w->next; if (!cwHead) cwTail = NULL; pthread_mutex_unlock(&cwMu);
+  for (;;) { pthread_mutex_lock(&cwMu); cwBusy = 0; pthread_cond_broadcast(&cwDone); while (!cwHead) pthread_cond_wait(&cwCv, &cwMu); CW *w = cwHead; cwHead = w->next; if (!cwHead) cwTail = NULL; cwBusy = 1; pthread_mutex_unlock(&cwMu);
+    if (!w->data) { remove(w->path); free(w); continue; } /* (a removal, in its turn after the writes before it) */
     int ok = write_all(w->path, w->data, w->len), cache = is_cache_path(w->path); size_t n = w->len; free(w->data); free(w);
     if (cache) { static long written; written += (long)n; if (!ok) { fprintf(stderr, "[cache] a write failed (the disk full?): pruning now\n"); cache_prune_soon(1); written = 0; } else if (written > cache_cap_bytes() / 8 && cache_cap_bytes() > 0) { cache_prune_soon(0); written = 0; } } } /* (kept under its cap while running, not only at start) */
   return NULL; }
@@ -75,20 +111,34 @@ static void write_later(const char *path, unsigned char *own, size_t len) { /* o
   if (!cwThread) { pthread_mutex_unlock(&cwMu); write_all(w->path, w->data, w->len); free(w->data); free(w); return; }
   if (cwTail) cwTail->next = w; else cwHead = w; cwTail = w; pthread_cond_signal(&cwCv); pthread_mutex_unlock(&cwMu);
 }
+/* every write already queued done (a person's file read straight after it was let go reads what was written) */
+void store_writes_wait(void) { pthread_mutex_lock(&cwMu); while (cwThread && (cwHead || cwBusy)) pthread_cond_wait(&cwDone, &cwMu); pthread_mutex_unlock(&cwMu); }
+/* a file of the data folder removed after every write already on its way to it (a deleted profile's file is never
+   written back by a write queued before the delete) */
+void store_remove_file(const char *path) { remove(path);
+  CW *w = malloc(sizeof *w); if (!w) return; snprintf(w->path, sizeof w->path, "%s", path); w->data = NULL; w->len = 0; w->next = NULL;
+  pthread_mutex_lock(&cwMu); if (!cwThread) { pthread_mutex_unlock(&cwMu); free(w); return; }
+  if (cwTail) cwTail->next = w; else cwHead = w; cwTail = w; pthread_cond_signal(&cwCv); pthread_mutex_unlock(&cwMu); }
 static void cache_path(const char *key, char *out, size_t cap);
 void cache_write(const char *key, const unsigned char *data, size_t len) { char p[1200]; cache_path(key, p, sizeof p); unsigned char *c = malloc(len ? len : 1); memcpy(c, data, len); write_later(p, c, len); }
-void store_flush(void) {
-  if (!dirty) return; dirty = 0;
-  char *t = cJSON_PrintUnformatted(root); if (!t) return;
-  if (!write_all(path, t, strlen(t))) fprintf(stderr, "[store] could not write %s\n", path);
-  free(t);
-}
+static void tree_flush(Tree *t) { if (!t->j || !t->dirty) return; t->dirty = 0; char *x = cJSON_PrintUnformatted(t->j); if (!x) return; if (!write_all(t->path, x, strlen(x))) fprintf(stderr, "[store] could not write a state file\n"); free(x); }
+void store_flush(void) { tree_flush(&R); tree_flush(&P); }
 /* while running, the state is printed here and written by the writer thread (the file is a few hundred KB with a
    library); store_flush() at exit writes it at once */
-void store_pump(void) {
-  if (!dirty || SDL_GetTicks() - dirtyAt <= 1500) return; dirty = 0;
-  char *t = cJSON_PrintUnformatted(root); if (t) write_later(path, (unsigned char *)t, strlen(t));
-}
+static void tree_pump(Tree *t) { if (!t->j || !t->dirty || SDL_GetTicks() - t->dirtyAt <= 1500) return; t->dirty = 0; char *x = cJSON_PrintUnformatted(t->j); if (x) write_later(t->path, (unsigned char *)x, strlen(x)); }
+void store_pump(void) { tree_pump(&R); tree_pump(&P); }
+/* the person in use: an extra profile's tree (parsed elsewhere, off the drawing thread) and its file, taken; NULL: main
+   (the root alone). The tree before is written out first */
+void store_person_attach(cJSON *tree, const char *file) {
+  if (P.j) { if (P.dirty) { char *x = cJSON_PrintUnformatted(P.j); if (x) write_later(P.path, (unsigned char *)x, strlen(x)); } cJSON_Delete(P.j); } /* (written by the writer thread: never a long frame) */
+  P.j = tree; P.stale = 1; P.dirty = 0; snprintf(P.path, sizeof P.path, "%s", tree && file ? file : ""); serial++; }
+int store_person_on(void) { return P.j != NULL; }
+/* a JSON file of the data folder read whole (a person's file, a parked list): NULL when absent; a file that fails to
+   parse is kept aside as <file>.bad and *bad set (never another person's data in its place) */
+cJSON *store_read_json(const char *file, int *bad) { if (bad) *bad = 0; char *t = read_all(file, NULL); if (!t) return NULL; cJSON *j = cJSON_Parse(t); free(t);
+  if (!j) { char b[1300]; snprintf(b, sizeof b, "%s.bad", file); rename(file, b); if (bad) *bad = 1; fprintf(stderr, "[store] a state file did not read: kept aside\n"); } return j; }
+int store_write_json(const char *file, const cJSON *j) { char *x = cJSON_PrintUnformatted(j); if (!x) return 0; int ok = write_all(file, x, strlen(x)); free(x); return ok; }
+long long store_free_bytes(void) { struct statvfs v; if (statvfs(dir, &v)) return -1; return (long long)v.f_bavail * (long long)v.f_frsize; }
 
 /* ---- file cache ---------------------------------------------------------------------------- */
 static void cache_path(const char *key, char *out, size_t cap) {

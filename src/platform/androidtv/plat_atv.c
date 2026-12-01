@@ -28,6 +28,7 @@
 #include "ui/atlas.h"
 #include "ui/gfx.h"
 #include "cJSON.h"
+#include "core/crashrep.h"
 
 static char assetDir[1024], dataDir[1024], devName[200], lastExit[160];
 static volatile int logReady; /* stderr reaches the kept log (applog started): Java's lines go there too */
@@ -39,6 +40,20 @@ JNIEXPORT void JNICALL Java_app_stremioorigin_tv_MainActivity_nativeLog(JNIEnv *
   if (logReady) fprintf(stderr, "%s\n", u); else __android_log_write(ANDROID_LOG_INFO, "StremioOrigin", u);
   (*e)->ReleaseStringUTFChars(e, s, u);
 }
+/* the screen going off and on again (MainActivity.powerWatch: Android's screen-off / screen-on, the box asleep or awake,
+   the TV switched off through HDMI-CEC): "[life] power: Screen Off" / "Active", as webOS logs its own power state, so a
+   session that ends with the screen off is never reported, and nothing is watched for a freeze meanwhile */
+/* the network as Java's watch tells it on a change: one "[ctx] net" line, and Share logs' network line (crashrep_net) */
+/* the sound's way out on a change (Java's audioWatch): "[ctx] audio ...", written only when it differs */
+JNIEXPORT jboolean JNICALL Java_app_stremioorigin_tv_MainActivity_nativeAudio(JNIEnv *e, jclass c, jstring s) {
+  (void)c; if (!logReady || !s) return JNI_FALSE; const char *l = (*e)->GetStringUTFChars(e, s, NULL); if (!l) return JNI_FALSE;
+  crashrep_ctx("audio", "%s", l); (*e)->ReleaseStringUTFChars(e, s, l); return JNI_TRUE; }
+JNIEXPORT jboolean JNICALL Java_app_stremioorigin_tv_MainActivity_nativeNet(JNIEnv *e, jclass c, jstring s) {
+  (void)c; if (!logReady || !s) return JNI_FALSE; const char *l = (*e)->GetStringUTFChars(e, s, NULL); if (!l) return JNI_FALSE;
+  crashrep_set_net(l); (*e)->ReleaseStringUTFChars(e, s, l); return JNI_TRUE; }
+JNIEXPORT void JNICALL Java_app_stremioorigin_tv_MainActivity_nativePower(JNIEnv *e, jclass c, jboolean on) {
+  (void)e; (void)c; if (!on) applog_heartbeat(0); /* (the watchdog told at once, as on going behind: a loop held up in the swap as the screen goes off is no freeze) */
+  if (logReady) crashrep_power(on ? "Active" : "Screen Off"); }
 /* shared logs' device line (core/applog.c): this build's processor, the RAM, the storage left, how the last session
    ended (Android 11 and up say it: the system ending it for memory, a crash, not answering) */
 const char *plat_log_header(void) {
@@ -166,7 +181,9 @@ void plat_pre_init(const char *appId) { (void)appId;
   snprintf(assetDir, sizeof assetDir, "%s/assets", files); snprintf(dataDir, sizeof dataDir, "%s/data", files);
   { char cmd[1100]; snprintf(cmd, sizeof cmd, "%s", dataDir); mkdir(cmd, 0700); }
   { char p[1100]; snprintf(p, sizeof p, "%s/laststart.txt", dataDir); atvStartFd = open(p, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600); }
-  applog_start(dataDir); logReady = 1; /* as early as the data folder is known: Java's answers below (the decoders, the screen) are kept too */
+  applog_start(dataDir); logReady = 1;
+  { char nl[80] = ""; info(ATV_NET, nl, sizeof nl); if (nl[0]) crashrep_set_net(nl); }
+  { char al[300] = ""; info(ATV_AUDIO, al, sizeof al); if (al[0]) crashrep_ctx("audio", "%s", al); } /* (the sound's way out, for the reports: its changes come from Java, nativeAudio) */ /* (the network as the start finds it, in the kept log for crash reports; Java logs each change after) */ /* as early as the data folder is known: Java's answers below (the decoders, the screen) are kept too */
   /* the libraries the app loads by name (the torrent engine) sit in the app's native folder: the working folder, so
      the core finds them as it does beside the TV's binary (SDL has no base path on Android) */
   if (libs[0] && chdir(libs)) fprintf(stderr, "[start] cannot enter %s\n", libs);
@@ -206,12 +223,12 @@ void plat_thread_background(int nice) { setpriority(PRIO_PROCESS, (id_t)syscall(
 /* Home, another app, the screen saver: the activity pauses (SDL stops the loop until it is back) */
 int plat_lifecycle(const SDL_Event *e) {
   static int away;
-  if (e->type == SDL_APP_WILLENTERBACKGROUND || e->type == SDL_APP_DIDENTERBACKGROUND) { if (!away) { fprintf(stderr, "[life] to the back\n");
+  if (e->type == SDL_APP_WILLENTERBACKGROUND || e->type == SDL_APP_DIDENTERBACKGROUND) { if (!away) { /* ("[life] behind (out of sight)" / "back in front": main.c's bg_watch, at once, for every Android) */
       /* a box with little memory: the pictures and idle text pages go with the app to the back (Android kills the biggest
          first; they come back from their small copies when it is in front again) */
       int mb = plat_mem_total_mb(); if (mb > 0 && mb < 1500) { img_release_all(); gfx_pool_clear(); int pg = atlas_trim(1); fprintf(stderr, "[mem] in the back: pictures, kept textures and %d text page(s) let go\n", pg); } }
     away = 1; return -1; }
-  if ((e->type == SDL_APP_DIDENTERFOREGROUND) && away) { away = 0; fprintf(stderr, "[life] back in front\n"); return 1; }
+  if ((e->type == SDL_APP_DIDENTERFOREGROUND) && away) { away = 0; return 1; }
   return 0;
 }
 const char *plat_ui_locale(void) { static char loc[40]; static int asked; if (!asked) { asked = 1; info(ATV_LOCALE, loc, sizeof loc); fprintf(stderr, "[i18n] TV language: %s\n", loc[0] ? loc : "(none)"); } return loc[0] ? loc : NULL; }
@@ -234,6 +251,10 @@ unsigned long plat_luna_subscribe(const char *uri, const char *payload, PlatLuna
 }
 void plat_luna_cancel(unsigned long handle) { if (handle && handle == job.id) { job.id = 0; atv_call_int("updateCancel", 0); } }
 /* once a frame (core/update.c's tick): the update's answers, a link the system opened the app with, memory warnings */
+/* the remote has the red and green keys (Java asks the input devices; again every 10 s: a remote paired later counts) */
+int plat_has_color_keys(void) { static int has = -1; static Uint32 at; Uint32 now = SDL_GetTicks();
+  if (has < 0 || now - at > 10000) { at = now; char v[4] = ""; info(ATV_COLORKEYS, v, sizeof v); int h = v[0] == '1'; if (h != has) fprintf(stderr, "[keys] the remote %s colour keys\n", h ? "has" : "has no"); has = h; }
+  return has; }
 void plat_luna_pump(void) {
   JNIEnv *e = atv_env(); static jmethodID take; if (!take) take = atv_method(e, 0, "take", "(I)Ljava/lang/String;"); if (!take) return;
   char b[2048];
@@ -259,3 +280,9 @@ void plat_mem_self(int *rssMb, int *swapMb) {
   char line[128]; long kb; while (fgets(line, sizeof line, f)) { if (sscanf(line, "VmRSS: %ld kB", &kb) == 1) *rssMb = (int)(kb / 1024); else if (sscanf(line, "VmSwap: %ld kB", &kb) == 1) *swapMb = (int)(kb / 1024); }
   fclose(f);
 }
+
+/* Home on Android TV (SHARE 35 C, the user's rule: no Edit Home): its rows only, in their order and shown or hidden
+   (LG's arranger in its rows-only form: Settings › Appearance › Arrange rows, Home's Options, the yellow key where the
+   remote has one); Home's size and layout synced from the LG TV are kept and passed through, never applied here */
+int home_edit_available(void) { return 1; }
+/* (Home Studio as on LG and Samsung: the full face since 1.2.0, home_rows_only() the core's weak 0) */

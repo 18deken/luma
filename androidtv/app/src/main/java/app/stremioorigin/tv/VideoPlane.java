@@ -121,12 +121,20 @@ public final class VideoPlane {
         DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(a, http), new MkvSeekHead.Factory(ex)); /* (Matroska: an index listed in a second SeekHead found too) */
         player = new ExoPlayer.Builder(a, rf).setTrackSelector(selector).setLoadControl(lc).setMediaSourceFactory(msf)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS).build();
+        if (rate != 1f) { applied = rate; player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(rate)); } /* (the speed kept over a new player: one let go on a small box in the background, or rebuilt for DTS) */
         /* what the logs need to tell a stutter's cause: the decoder (a box's own, or software), frames dropped (the decoder or
            the box too slow), and each wait for data once the picture runs (the source too slow) */
         player.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
+            /* the player's own timeline, as webOS's "[video] ev" lines read (SHARE 40): buffering's start and end, the end */
+            @Override public void onPlaybackStateChanged(EventTime t, int st) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (st == Player.STATE_BUFFERING) { if (bufFrom == 0) { bufFrom = now; MainActivity.log("[video] ev buffering at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + player.getTotalBufferedDuration() + " ms ahead)"); } }
+                else if (bufFrom != 0) { MainActivity.log("[video] ev buffering done after " + (now - bufFrom) + " ms"); bufFrom = 0; }
+                if (st == Player.STATE_ENDED) MainActivity.log("[video] ev ended");
+                if (st == androidx.media3.common.Player.STATE_BUFFERING && firstFrame == 1) MainActivity.log("[video] waiting for data at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + (player != null ? player.getTotalBufferedDuration() : 0) + " ms buffered)");
+            }
             @Override public void onVideoDecoderInitialized(EventTime t, String name, long initializedMs, long initMs) { MainActivity.log("[video] decoder " + name + " (ready in " + initMs + " ms)"); }
             @Override public void onDroppedVideoFrames(EventTime t, int dropped, long elapsedMs) { droppedFilm += dropped; MainActivity.log("[video] " + dropped + " frames dropped in " + elapsedMs + " ms (" + droppedFilm + " this film)"); }
-            @Override public void onPlaybackStateChanged(EventTime t, int st) { if (st == androidx.media3.common.Player.STATE_BUFFERING && firstFrame == 1) MainActivity.log("[video] waiting for data at " + (t.currentPlaybackPositionMs / 100) / 10.0 + " s (" + (player != null ? player.getTotalBufferedDuration() : 0) + " ms buffered)"); }
         });
         player.setVideoSurfaceView(view);
         /* a film takes the sound (another app's sound pauses it, a call or the assistant ducks it); headphones or a
@@ -135,11 +143,16 @@ public final class VideoPlane {
         player.setHandleAudioBecomingNoisy(true);
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) { readState(); }
+            /* the speed the player really runs at: a speed asked for and not taken (sound passed through to the TV or a
+               receiver, which cannot be sped up) is refused, and the app goes back to 1x */
+            @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters p) {
+                if (Math.abs(p.speed - applied) > 0.01f && applied != 1f && Math.abs(applied - rate) < 0.001f) { MainActivity.log("[video] speed " + applied + "x refused, playing at " + p.speed + "x"); rate = 1f; applied = 1f; rateRefused.set(true); } }
             @Override public void onIsPlayingChanged(boolean p) { readState(); }
             @Override public void onPlayerError(PlaybackException e) {
+                MainActivity.log("[video] ev error " + e.getErrorCodeName() + " (" + e.errorCode + ")" + (e.getCause() != null ? ": " + e.getCause().getClass().getSimpleName() : ""));
                 error = e.getErrorCodeName() + (e.getCause() != null ? ": " + e.getCause().getMessage() : ""); state = 6; changed = 1;
                 MainActivity.log("[video] " + error); MainActivity.keepScreen(false); }
-            @Override public void onRenderedFirstFrame() { firstFrame = 1; }
+            @Override public void onRenderedFirstFrame() { if (firstFrame == 0 && loadAt != 0) MainActivity.log("[video] ev first picture after " + (android.os.SystemClock.elapsedRealtime() - loadAt) + " ms"); firstFrame = 1; }
             @Override public void onVideoSizeChanged(VideoSize s) { vw = s.width; vh = s.height; applyPlace(); }
             @Override public void onTracksChanged(Tracks t) { readTracks(t); }
             @Override public void onCues(CueGroup g) { cues(g.cues); }
@@ -227,11 +240,18 @@ public final class VideoPlane {
     }
 
     /* ---- calls from the native side (any thread) ---- */
+    /* the playback speed (0.5-2, 1 normal), kept over loads until set again (video.h video_set_rate) */
+    private static volatile float rate = 1f; private static float applied = 1f; /* applied: what was last handed to the player (its thread) */
+    private static final java.util.concurrent.atomic.AtomicBoolean rateRefused = new java.util.concurrent.atomic.AtomicBoolean();
+    public static void setRate(float r) { final float v = r < 0.25f || r > 4f ? 1f : r; rate = v; run(() -> { applied = v; if (player != null) player.setPlaybackParameters(new androidx.media3.common.PlaybackParameters(v)); }); }
+    public static boolean takeRateRefused() { return rateRefused.getAndSet(false); }
     /* what the next load is (video_atv.c, before each load): a film the player opened (1), or the home screen's trailer (0) */
     private static volatile boolean film;
     public static void setFilm(int on) { film = on != 0; }
+    private static long loadAt, bufFrom; /* (the timeline: when the load was asked, when a buffering began) */
     public static void load(final String url, final long startMs, final boolean isLive) {
-        lastUrl = url; freed = false;
+        lastUrl = url; freed = false; loadAt = android.os.SystemClock.elapsedRealtime(); bufFrom = 0;
+        MainActivity.log("[video] ev load (" + (isLive ? "live" : film ? "film" : "trailer") + (startMs > 0 ? ", from " + startMs / 1000 + " s" : "") + ")"); /* (never the address: it can carry a token) */
         droppedFilm = 0; state = 1; firstFrame = 0; hasMedia = 1; error = ""; hdr = ""; vw = vh = 0; pos = startMs; dur = 0; buf = 0; unsup = 0; seeking = 0; changed = 1;
         audioLines = ""; textLines = ""; audioCur = -1; wantPlay = true; live = isLive;
         MainActivity.keepScreen(true);

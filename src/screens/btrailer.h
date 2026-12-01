@@ -12,10 +12,15 @@ void  btr_key(int arrow);     /* any key or pointer action (arrow: a move to ano
 void  btr_release(void);      /* the player is about to load: the decoder is let go now */
 int   btr_owns(void);         /* the decoder holds the trailer */
 int   btr_under(void);        /* the video shows through: the window is cleared transparent, the backdrop over it */
-int btr_playing(void);  /* a background trailer is up and playing (not on its way out) */
+int btr_playing(void);
+void btr_volume_apply(void); /* the trailer playing takes the volume setting now */  /* a background trailer is up and playing (not on its way out) */
 unsigned btr_hold_gen(void); /* a key stopped the trailer: the backdrop generation it stopped at (that one is not shown again), else 0 */
 float btr_cover(void);        /* 1 = the picture covers the video, 0 = the video is uncovered */
 float btr_zoom(void);         /* the backdrop's scale (1 .. 1.025), around (960, 400) */
-float btr_melt(void);         /* 0..1: the page's dim while it plays */
+float btr_melt(void);
+float btr_card_k(const char *id);
+const char *btr_card_title(void); /* the title whose card is grown (growing or shrinking back), "" none */
+float btr_card_any(void);
+int   btr_card_closing(void);   /* the grown card on its way back to the poster */         /* how far a card is grown, whichever (the others dim with it) */ /* in the poster (Settings): how far that title's poster has grown into its trailer's card, 0..1 */         /* 0..1: the page's dim while it plays */
 void  btr_cast_hold(double secs); /* a phone is about to play here: no background trailer for that long (one playing gives way), until the player opens or a key is pressed */
 #endif

@@ -6,6 +6,11 @@
 #include <stddef.h>
 #include "cJSON.h"
 
+/* an addon's address: some carry their whole setup sealed in it (keys, the addons they wrap, the lists chosen), well past
+   1 KB; held whole (cut short, every request to it was a 404). A request: that, its resource, type, id and extras */
+#define SB_ADDON_BASE 4096
+#define SB_ADDON_REQ (SB_ADDON_BASE + 1024)
+
 /* the addon answers /{resource}/{type}/{id} (switched on here, its manifest's rules); id NULL: any id */
 int  addon_serves(const cJSON *ad, const char *resource, const char *type, const char *id);
 /* how many addons switched on answer it */
@@ -13,6 +18,9 @@ int  addon_serves(const cJSON *ad, const char *resource, const char *type, const
 int  addon_serves_subs(const cJSON *ad, const char *type, const char *id);
 int  addon_count_subs(const char *type, const char *id);
 void addon_base(const cJSON *ad, char *out, size_t cap);       /* the transport URL without /manifest.json */
+#define SB_ADDON_Q 512 /* (a token or a key: far less; a longer query is left out, as before, said once in the log) */
+void addon_query(const cJSON *ad, char *out, size_t cap);      /* what follows /manifest.json in it ("?token=..."), "" for none (#107) */
+void addon_q_add(char *url, size_t cap, const char *q);        /* that query at the end of a request's URL, as the official core keeps it */
 const char *addon_name(const cJSON *ad);                      /* its manifest's name ("Addon") */
 /* "{base}/{resource}/{type}/{id}[/{extra}].json", each part encoded; extra already "a=b&c=d" (NULL or "": none) */
 void addon_url(char *out, size_t cap, const char *base, const char *resource, const char *type, const char *id, const char *extra);

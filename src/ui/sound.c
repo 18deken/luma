@@ -1,4 +1,4 @@
-/* Interface sounds: short soft taps (assets/sounds/<name>.wav, from Kenney's Interface Sounds, CC0), one for each kind of
+/* Interface sounds: short soft taps (assets/sounds/<name>.wav; their source in the README's Credits), one for each kind of
    move: the focus (glass_006), the main tabs (glass_003), the Library's filters (glass_002), a switch or a check box
    (toggle_004), holding OK on a title (maximize_008, a low swell under the line), and going into the player
    (confirmation_001), and once at start-up, very faint (confirmation_004). They play through SDL's audio on a thread of their own: loading them and opening
@@ -17,7 +17,7 @@
 
 #define IDLE_CLOSE 12.0 /* s without a sound: the device goes */
 static const struct { const char *file; float vol; } DEF[SND_N] = { /* each one's loudness beside the focus tap; the level in Settings scales them all */
-  { "focus", 1.0f }, { "tab", 1.07f }, { "filter", 0.9f }, { "toggle", 0.95f }, { "hold", 0.7f }, { "play", 0.66f }, { "start", 0.5f } };
+  { "focus", 1.0f }, { "tab", 1.07f }, { "filter", 0.9f }, { "toggle", 0.95f }, { "hold", 0.7f }, { "play", 0.66f }, { "start", 0.5f }, { "profile", 0.9f } }; /* (profile: a two-note chime made for the app, the switch of profile) */
 static struct { Sint16 *pcm, *soft; Uint32 bytes; } SN[SND_N];
 static SDL_AudioSpec spec; static int haveSpec;
 static SDL_sem *wake; static SDL_atomic_t want, quiet, softNext, level, keep; static int started, queuedSinceOpen;
@@ -25,8 +25,10 @@ static SDL_AudioDeviceID dev; static double lastAsk;
 
 /* a device being opened is marked on disk until its first sound has played: on some TVs the TV's own audio code,
    which runs inside the app, takes the app down there (one with a soundbar). The next start finds the mark and
-   goes on without interface sounds (Settings > Audio turns them on again). A normal end clears it */
-static char markPath[1200]; static SDL_atomic_t marked;
+   goes on without interface sounds (Settings > Audio turns them on again), but only when that happened on two starts
+   in a row: one crash of something else in that short window is no proof (a count beside the mark, cleared as soon
+   as a sound plays). A normal end clears it */
+static char markPath[1200], cntPath[1210]; static SDL_atomic_t marked;
 static void mark(int on) { if (on) { int fd = open(markPath, O_CREAT | O_WRONLY | O_TRUNC, 0644); if (fd >= 0) close(fd); } else unlink(markPath); SDL_AtomicSet(&marked, on); }
 static void unmark_at_exit(void) { if (SDL_AtomicGet(&marked)) unlink(markPath); }
 
@@ -80,7 +82,7 @@ static int run(void *u) {
   (void)u; double last = 0; load();
   for (;;) {
     SDL_SemWaitTimeout(wake, SDL_AtomicGet(&quiet) && dev ? 30 : SDL_AtomicGet(&marked) ? 50 : 1000);
-    if (SDL_AtomicGet(&marked) && dev && queuedSinceOpen && qSize(dev) == 0) mark(0); /* its first sound has played: the device is safe */
+    if (SDL_AtomicGet(&marked) && dev && queuedSinceOpen && qSize(dev) == 0) { mark(0); unlink(cntPath); } /* its first sound has played: the device is safe (the count starts again) */
     double now = SDL_GetTicks() / 1000.0; int w = SDL_AtomicSet(&want, 0) - 1;
     if (w >= 0 && w < SND_N && SN[w].bytes && haveSpec && dev_open()) {
       const Sint16 *src = SDL_AtomicGet(&softNext) ? SN[w].soft : SN[w].pcm; int n = (int)(SN[w].bytes / 2); float lv = SDL_AtomicGet(&level) / 100.0f;
@@ -92,14 +94,16 @@ static int run(void *u) {
   return 0;
 }
 void sound_play(int which) {
-  static int checked; if (!checked) { checked = 1; snprintf(markPath, sizeof markPath, "%s/sound-opening", plat_data_dir()); atexit(unmark_at_exit);
-    if (!access(markPath, F_OK)) { unlink(markPath); store_set("uiSound", "false"); fprintf(stderr, "[sound] the app ended while its sound was starting last time: interface sounds off (Settings > Audio turns them on again)\n"); } }
+  static int checked; if (!checked) { checked = 1; snprintf(markPath, sizeof markPath, "%s/sound-opening", plat_data_dir()); snprintf(cntPath, sizeof cntPath, "%s.count", markPath); atexit(unmark_at_exit);
+    if (!access(markPath, F_OK)) { unlink(markPath);
+      if (!access(cntPath, F_OK)) { unlink(cntPath); store_set("uiSound", "false"); fprintf(stderr, "[sound] the app ended while its sound was starting, two starts in a row: interface sounds off (Settings > Audio turns them on again)\n"); }
+      else { int fd = open(cntPath, O_CREAT | O_WRONLY | O_TRUNC, 0644); if (fd >= 0) close(fd); fprintf(stderr, "[sound] the app ended while its sound was starting last time: sounds kept on (off only if it happens again)\n"); } } }
   if (which == SND_PLAY || which == SND_START || which == SND_HOLD) return; /* two sounds only: the tabs' and one for everything else */
-  if (which != SND_TAB) which = SND_FOCUS;
+  if (which != SND_TAB && which != SND_PROFILE) which = SND_FOCUS;
   if (which < 0 || which >= SND_N || SDL_AtomicGet(&quiet) || !strcmp(store_get("uiSound", "true"), "false")) return;
   static double prev[SND_N], prevAny; double now = app_now();
   if (now - prev[which] < 0.06) return; /* asked twice for one move (the key and the drawing): once */
-  SDL_AtomicSet(&softNext, which != SND_HOLD && which != SND_PLAY && which != SND_START && now - prevAny < 0.16); /* a held key: quieter */
+  SDL_AtomicSet(&softNext, which != SND_HOLD && which != SND_PLAY && which != SND_START && which != SND_PROFILE && now - prevAny < 0.16); /* a held key: quieter */
   { int v = atoi(store_get("uiSoundVol", "10")); SDL_AtomicSet(&level, v > 40 ? 40 : v < 0 ? 0 : v); } /* the level chosen in Settings, in % of the full sound */
   prev[which] = prevAny = lastAsk = now;
   if (!started) { started = 1; wake = SDL_CreateSemaphore(0); SDL_Thread *t = SDL_CreateThread(run, "sound", NULL); if (t) SDL_DetachThread(t); else { started = -1; return; } }

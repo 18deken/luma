@@ -8,6 +8,10 @@ void store_init(const char *dataDir);
 /* string / number values under the top-level object (settings and the like) */
 const char *store_get(const char *key, const char *def);
 void        store_set(const char *key, const char *value);
+/* a preview (the Appearance studio): store_get answers v for key until cleared (v NULL); nothing is saved or synced */
+void        store_preview(const char *key, const char *v);
+void        store_preview_clear(void);
+const char *store_kept(const char *key, const char *def);  /* the kept value, whatever is previewed */
 /* whole JSON branches (library, addons, user): the returned node belongs to the store */
 cJSON      *store_node(const char *key);
 void        store_set_node(const char *key, cJSON *node);  /* takes ownership */
@@ -26,4 +30,25 @@ void           cache_write(const char *key, const unsigned char *data, size_t le
 void           cache_basename(const char *key, char *out, size_t cap);   /* the file a key is kept in (its name only) */
 void           cache_protect_set(const char (*names)[40], int n);     /* these files are never pruned (the pictures on screen) */
 const char    *store_data_dir(void);
+
+/* profiles (core/profiles.c): a person's keys go to that person's tree while an extra profile is in use */
+int         store_is_person_key(const char *k);   /* a person's key (preferences, library, their own lists, aspect_*) */
+int         store_is_person_pref(const char *k);  /* of those, a preference (what follows a person between devices) */
+void        store_person_attach(cJSON *tree, const char *file); /* the person in use: an extra profile's tree and file (taken), NULL: main */
+int         store_person_on(void);
+const char *store_person_key_at(int i);          /* the person's keys, one by one (NULL past the last; aspect_* not listed) */
+cJSON      *store_tree(int root);               /* the whole tree read: root 1 the root's (main's, the account's), 0 the person in use's */                /* an extra profile is in use */
+void        store_on_person_set(void (*f)(const char *k)); /* told of each change of a person's key (revisions) */
+/* the root's own keys whoever is in use: the account's real library and the like, never a person's file */
+cJSON      *store_root_node(const char *k);
+const char *store_root_get(const char *k, const char *def);
+void        store_root_set(const char *k, const char *value);
+void        store_root_set_node(const char *k, cJSON *node);  /* takes ownership */
+void        store_root_remove(const char *k);
+/* JSON files of the data folder: read (NULL when absent; one that fails to parse is kept aside as .bad, *bad set) and written (temp, then rename) */
+cJSON      *store_read_json(const char *file, int *bad);
+int         store_write_json(const char *file, const cJSON *j);
+void        store_writes_wait(void);   /* every write already queued is done (before reading a file the store let go) */
+void        store_remove_file(const char *path);   /* removed now and again after any write already queued for it */
+long long   store_free_bytes(void);               /* room left where the data folder is (-1 unknown) */
 #endif

@@ -66,6 +66,10 @@ void sglass_bake(SGlass *g, float x, float y, float w, float h) {
   if (getenv("SB_SLOWLOG")) fprintf(stderr, "[glass] bake %dx%d in %u ms\n", W, H, SDL_GetTicks() - tb0);
 }
 void sglass_tick(SGlass *g, float dt) { tween_tick(&g->a, dt); }
+void sglass_draw_in(const SGlass *g, float bx, float by, float bw, float bh, float x, float y, float w, float h, float r) { /* the part of a larger bake the sheet covers now */
+  if (!(g->ok && g->a.v >= 0.999f && gfx_opacity_now() >= 0.999f)) gfx_rrect(x, y, w, h, r, SHEET);
+  if (g->ok && g->a.v > 0.001f && bw > 0 && bh > 0) gfx_image(g->t.tex, x, y, w, h, r, WHITE_A((int)(255 * g->a.v + 0.5f)), (x - bx) / bw, 1 - (y - by) / bh, (x + w - bx) / bw, 1 - (y + h - by) / bh);
+  if (r > 0) { gfx_clip_push(x, y, w, r + 6); gfx_ring(x, y, w, h, r, 1.2f, WHITE_A(38)); gfx_clip_pop(); } }
 void sglass_draw(const SGlass *g, float x, float y, float w, float h, float r) {
   if (!(g->ok && g->a.v >= 0.999f && gfx_opacity_now() >= 0.999f)) gfx_rrect(x, y, w, h, r, SHEET); /* (under the glass once it is fully in: hidden) */
   if (g->ok && g->a.v > 0.001f) gfx_image(g->t.tex, x, y, w, h, r, WHITE_A((int)(255 * g->a.v + 0.5f)), 0, 1, 1, 0);

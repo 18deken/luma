@@ -10,7 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void av_load(const char *u); void av_unload(void); void av_play(void); void av_pause(void); void av_seek(double s); void av_rejoin(void);
+void av_rate(float r); void av_load(const char *u); void av_unload(void); void av_play(void); void av_pause(void); void av_seek(double s); void av_rejoin(void);
 double av_time(void); double av_duration(void); double av_buffered(void); VidState av_state(void); const char *av_error(void); int av_live(void); int av_has_media(void);
 int av_width(void); int av_height(void); double av_fps(void); void av_volume(int pct, int easeMs); int av_audio_tracks(VidTrack *o, int max); int av_audio_current(void); void av_select_audio(int idx);
 void av_window(float x, float y, float w, float h); void av_crop(int sx, int sy, int sw, int sh, float dx, float dy, float dw, float dh); void av_pump(void);
@@ -19,13 +19,37 @@ static VidState st = VID_IDLE; static double t0, pos, dur = 5400, pausedAt; stat
 int video_init(const char *appId) { (void)appId; const char *e = getenv("SB_VID_SIZE"); if (e) sscanf(e, "%dx%d", &vw, &vh); if (getenv("SB_VID_DUR")) dur = atof(getenv("SB_VID_DUR")); return 1; }
 void video_set_live(int on) { (void)on; }
 void video_live_rejoin(void) { if (R()) { av_rejoin(); return; } if (st == VID_PAUSED) { st = VID_PLAYING; t0 = SDL_GetTicks() / 1000.0 - pos; } }
-void video_load(const char *u) { if (R()) { av_load(u); return; } snprintf(url, sizeof url, "%s", u); st = VID_LOADING; t0 = SDL_GetTicks() / 1000.0 + 1.2; pos = 0; live = 0; fails = strstr(u, "fail") != NULL; fprintf(stderr, "[video] load %s\n", u); }
+/* SB_VID_PULL=<MB/s> (development): the simulated player reads a local address (the app's relay) as the TV's player
+   would, from SB_VID_PULL_AT bytes on, at that pace, until the next load: the relay and what looks at its bytes run as
+   on the TV */
+#include <pthread.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+static volatile int pullGen;
+typedef struct { char url[4200]; int gen; } PullJob;
+static void *pull_run(void *x) { PullJob *j = x; int port = 0; char path[4096] = "";
+  if (sscanf(j->url, "http://127.0.0.1:%d%4095s", &port, path) != 2) { free(j); return NULL; }
+  int fd = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a; memset(&a, 0, sizeof a); a.sin_family = AF_INET; a.sin_port = htons((unsigned short)port); a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a)) { if (fd >= 0) close(fd); free(j); return NULL; }
+  long long at = getenv("SB_VID_PULL_AT") ? atoll(getenv("SB_VID_PULL_AT")) : 0; double mbs = atof(getenv("SB_VID_PULL"));
+  char rq[4400]; int k = snprintf(rq, sizeof rq, "GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=%lld-\r\nUser-Agent: pull\r\n\r\n", path, at); send(fd, rq, (size_t)k, 0);
+  static char b[65536]; long long got = 0; double t0 = SDL_GetTicks() / 1000.0;
+  while (j->gen == pullGen) { ssize_t r = recv(fd, b, sizeof b, 0); if (r <= 0) break; got += r;
+    double want = got / (mbs * 1e6), el = SDL_GetTicks() / 1000.0 - t0; if (want > el) usleep((useconds_t)((want - el) * 1e6)); }
+  fprintf(stderr, "[video] pull: %.1f MB read through %s\n", got / 1e6, path); close(fd); free(j); return NULL; }
+static void pull_start(const char *u) { pullGen++; if (!getenv("SB_VID_PULL") || strncmp(u, "http://127.0.0.1:", 17)) return;
+  PullJob *j = calloc(1, sizeof *j); snprintf(j->url, sizeof j->url, "%s", u); j->gen = pullGen; pthread_t t; if (pthread_create(&t, NULL, pull_run, j)) free(j); else pthread_detach(t); }
+void video_load(const char *u) { if (R()) { av_load(u); return; } snprintf(url, sizeof url, "%s", u); pull_start(u); st = VID_LOADING; t0 = SDL_GetTicks() / 1000.0 + 1.2; pos = 0; live = 0; fails = strstr(u, "fail") != NULL; fprintf(stderr, "[video] load %s\n", u); }
 void video_load_timed(const char *base, double durSec) { char u[4200]; snprintf(u, sizeof u, "%s?t=0", base); video_load(u); if (durSec > 0) dur = durSec; }
-void video_unload(void) { if (R()) { av_unload(); return; } st = VID_IDLE; live = 0; url[0] = 0; }
+void video_unload(void) { if (R()) { av_unload(); return; } pullGen++; st = VID_IDLE; live = 0; url[0] = 0; }
 void video_play(void) { if (R()) { av_play(); return; } if (st == VID_PAUSED) { st = VID_PLAYING; t0 = SDL_GetTicks() / 1000.0 - pos; } }
 int video_has_media(void) { if (R()) return av_has_media(); return live; }
 void video_set_volume(int pct, int easeMs) { if (R()) { av_volume(pct, easeMs); return; } (void)pct; (void)easeMs; }
 void video_pause(void) { if (R()) { av_pause(); return; } if (st == VID_PLAYING) { st = VID_PAUSED; pausedAt = pos; } }
+int video_rate_refused(void) { const char *e = getenv("SB_RATE_REFUSE"); if (e && e[0] == '1') { setenv("SB_RATE_REFUSE", "0", 1); return 1; } return 0; } /* (development: SB_RATE_REFUSE=1 as a TV that says no) */
+void video_set_rate(float r) { if (R()) { av_rate(r); return; } fprintf(stderr, "[video] speed %.2fx\n", r); } /* (simulated: the clock keeps 1x) */
 void video_seek(double s) { if (R()) { av_seek(s); return; } pos = s < 0 ? 0 : s > dur ? dur : s; t0 = SDL_GetTicks() / 1000.0 - pos; }
 double video_time(void) { if (R()) return av_time(); return pos; }
 double video_duration(void) { if (R()) return av_duration(); return st == VID_IDLE || st == VID_LOADING ? 0 : dur; }
@@ -54,12 +78,14 @@ int video_audio_current(void) { if (R()) return av_audio_current(); return cur; 
 void video_select_audio(int idx) { if (R()) { av_select_audio(idx); return; } cur = idx; }
 int video_text_tracks(VidTrack *out, int max) {
   if (R()) return 0; /* (the file's own subtitles: not drawn by this preview) */
+  if (getenv("SB_VID_SUBS") && !strcmp(getenv("SB_VID_SUBS"), "file") && max >= 1 && st != VID_IDLE && st != VID_LOADING) { memset(out, 0, sizeof *out); snprintf(out[0].lang, 16, "eng"); snprintf(out[0].name, 64, "English"); out[0].idx = 0; return 1; } /* (SB_VID_SUBS=file: the TV lists the file's first subtitle track, as an LG lists a PGS one) */
   if (!getenv("SB_VID_SUBS") || !live || max < 2) return 0; memset(out, 0, 2 * sizeof *out);
   snprintf(out[0].lang, 16, "eng"); snprintf(out[0].name, 64, "English"); out[0].idx = 0; snprintf(out[1].lang, 16, "fre"); snprintf(out[1].name, 64, "French"); out[1].idx = 1; return 2; }
 void video_select_text(int idx) { (void)idx; }
 VidPlaneCaps video_plane_caps(void) { VidPlaneCaps c = { 1, 0, 0, 0 }; const char *e;
   if ((e = getenv("SB_GROW_LEAD"))) c.leadMs = atoi(e); if ((e = getenv("SB_GROW_STEP"))) { c.stepMs = atoi(e); c.perFrame = c.stepMs <= 0; } if ((e = getenv("SB_GROW")) && !strcmp(e, "cut")) c.cut = 1; return c; }
 void video_set_window(float x, float y, float w, float h) { if (R()) av_window(x, y, w, h); static char last[96]; char t[96]; snprintf(t, sizeof t, "%.0f,%.0f %.0fx%.0f", x, y, w, h); if (strcmp(t, last)) { snprintf(last, sizeof last, "%s", t); fprintf(stderr, "[video] window %s\n", t); } }
+void video_ss_tick(void) {} /* (no TV screen saver here) */
 void video_pump(void) {
   if (R()) { av_pump(); return; }
   double now = SDL_GetTicks() / 1000.0;

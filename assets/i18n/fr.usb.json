@@ -9,5 +9,7 @@
   "USB drive found": "Clé USB détectée",
   "Set up": "Configurer",
   "Restart the TV for USB": "Redémarrez la TV pour l’USB",
-  "Why": "Pourquoi"
+  "Why": "Pourquoi",
+  "USB not available": "USB indisponible",
+  "This TV doesn't give apps its USB drives, even after a restart": "Cette TV ne donne pas aux applications ses clés USB, même après redémarrage"
 }

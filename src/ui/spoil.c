@@ -58,3 +58,12 @@ void spoil_reveal_over(const char *vid, const char *src, float x, float y, float
   if (spoil_blurable(src)) { gfx_opacity_push(1 - e); spoil_picture(src, x, y, w, h, r); gfx_opacity_pop(); }
   float s = 1 + 0.35f * e; gfx_opacity_push(1 - e); gfx_scale_push(s, s, mcx, mcy); spoil_mark(mcx, mcy, d, 0, 0); gfx_scale_pop(); gfx_opacity_pop();
 }
+
+int spoil_text(const char *t, float x, float y, float maxW, int maxLines, int px, int weight, uint32_t color, int align, float lineH) {
+  /* made at a quarter of its size (sharp enough to be smooth when drawn up, too small to read once spread) and drawn up
+     in eight faint passes on a ring round it, so it reads as one soft, even blur, not blocks */
+  if (!t || !*t) return 0; int sp = (int)(px / 4.0f + 0.5f); if (sp < 5) sp = 5; float k = px / (sp * 1.0f), lh = (lineH > 0 ? lineH : text_line_height(px)) / k, dy = (text_line_height(px) / k - text_line_height(sp)) / 2;
+  uint32_t c = col_alpha(color, 0.17f); int n = 0; static const float O[8][2] = { { 1.1f, 0 }, { 0.78f, 0.78f }, { 0, 1.1f }, { -0.78f, 0.78f }, { -1.1f, 0 }, { -0.78f, -0.78f }, { 0, -1.1f }, { 0.78f, -0.78f } };
+  gfx_scale_push(k, k, x, y);
+  for (int p = 0; p < 8; p++) n = text_draw_wrapped(t, x + O[p][0], y + dy + O[p][1] * 0.8f, maxW / k, maxLines, sp, weight, c, 0, align, lh);
+  gfx_scale_pop(); return n; }

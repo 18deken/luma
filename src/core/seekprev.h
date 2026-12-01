@@ -31,6 +31,7 @@ int    sp_get_at(double t, int slot, int skip, SpPic *out); /* slot 1 the pictur
 double sp_slot(void);                 /* seconds between two pictures of the film's grid */  /* main thread, never blocks, at most one small texture update: 1 a picture (exact: t's own keyframe) */
 double sp_snap(double t);             /* where a scrub let go at t lands: the shown picture's keyframe, else at or before within 1.5 s, else t */
 void   sp_trim(void);                 /* memory is short: the ready pictures dropped, the decoder closed */
+void   sp_hold(int on);              /* 1: a conversion opening, nothing made beside it but the finger's pictures; 0: on again */
 void   sp_mem_level(int lvl);         /* the app's memory guard (main.c, every 2 s): 2 the TV nearly out, nothing decoded meanwhile */
 int    sp_active(void);
 int    sp_progress(void);
@@ -39,6 +40,9 @@ int    sp_done(void);       /* nothing more will be made in the background (all 
 void   sp_prepare(MkvSession *m, const char *key); /* the next episode's pictures made ahead from its own session (NULL: stop) */
 int    sp_prepared(void);
 int    sp_make_file(const char *url, const char *key); /* a downloaded file's previews made now (a file:// address; key "id|vid|..."): 1 started */
+int    sp_cache_find(const char *key, char *out, size_t cap); /* the film's previews file on this device (key "id|vid|..."): 1 found */
+void   sp_reload(const char *key); /* the film open now is that one: its kept pictures read again (after sp_import) */
+int    sp_import(const char *key, const unsigned char *b, size_t n); /* a previews file from another device kept as this film's: 1 ok */
 int    sp_make_busy(void);            /* that job still running */             /* that is done (the pictures kept on the phone) */             /* the share of the film with its pictures, 0..100 (-1: no previews for it) */
 int    sp_torrents(void);             /* the viewer's "Previews for torrents" (off unless switched on) */
 int    sp_may_make(void);             /* previews can be made here (or the decoder is still being looked for): a film's index worth reading */

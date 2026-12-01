@@ -124,6 +124,13 @@ void qrcard_show_tmdb(void (*onClose)(int hasKey, void *ud), void *ud) {
   o.onClose = tmdb_closed;
   qrcard_show(&o); tm.cb = onClose; tm.ud = ud; tm.gen = tmdb_generation();
 }
+/* Settings > Playback > Torrent server: its page; the card goes once the address is saved */
+#include "core/p2p.h"
+static unsigned tsGen0; static int ts_check(void *ud) { (void)ud; return p2p_server_gen() != tsGen0; }
+void qrcard_show_tserver(void (*onClose)(void *ud), void *ud) {
+  char url[600]; httpd_url("/ts", url, sizeof url); tsGen0 = p2p_server_gen();
+  QrCardOpts o; memset(&o, 0, sizeof o); o.title = T("Torrent server"); o.sub = T("Scan with your phone and type the address of a computer running stremio-service. Empty: torrents download here"); o.url = url;
+  o.check = ts_check; o.doneTitle = T("Saved"); o.doneSub = NULL; o.doneHold = 1.4f; o.onClose = onClose; o.ud = ud; qrcard_show(&o); }
 /* Settings > Keys > Ratings and reviews: the Trakt client id page; onClose(hasKey, ud) once it is closed */
 static struct { void (*cb)(int, void *); void *ud; unsigned gen; } tk;
 static int trakt_check(void *ud) { (void)ud; return trakt_has_key() && trakt_generation() != tk.gen; }

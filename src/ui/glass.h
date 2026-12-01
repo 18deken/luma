@@ -12,6 +12,8 @@ void sglass_bake(SGlass *g, float x, float y, float w, float h);
 void sglass_tick(SGlass *g, float dt);
 /* the sheet's surface: its opaque base and the glass over it, corners rounded by r */
 void sglass_draw(const SGlass *g, float x, float y, float w, float h, float r);
+/* the same where the sheet changes size within the region baked (bx, by, bw, bh) */
+void sglass_draw_in(const SGlass *g, float bx, float by, float bw, float bh, float x, float y, float w, float h, float r);
 void sglass_free(SGlass *g);
 /* liquid glass, drawn: a see-through shell (body: its colour, 0 none; k 1 at rest, more when lit), the lit accent one,
    its rim alone, and a moving pill's stretch (0..1, kept in s and last) */

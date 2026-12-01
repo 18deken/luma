@@ -20,6 +20,9 @@
 #include "ui/qr.h"
 #include "core/app.h"
 #include "core/json.h"
+#include "core/stremio.h"
+#include "screens/player.h"
+#include <strings.h>
 #include <math.h>
 #include <ctype.h>
 
@@ -49,6 +52,7 @@ static struct {
      every catalog, 0.9 s after the first at most): titles staying slide to their new places, titles going fade out,
      new ones fade in from the first; late catalogs only add at the end, never reorder */
   int staged; double firstAt, swapAt; char shownQ[48];
+  char link[2100];                              /* a link typed or pasted (http(s), magnet): played from its card, no search */
   ItemList coll; int collDone;                 /* TMDB's collections for the query (Harry Potter, Dune...) */
   struct { float x0, y0; double moveAt, revealAt; } cs[SMAX]; /* each shown card: where it slides from, when its poster shows (in order) */
   struct { Item it; char pu[512]; float x, y; double goneAt; } gh[SMAX]; int ngh; /* titles leaving: a short fade where they were */
@@ -56,7 +60,30 @@ static struct {
 static int rows_of(void) { return (NK + SCOLS - 1) / SCOLS; }
 static int key_at(int r, int c) { if (r < rows_of()) return r * SCOLS + c; return NK + (c / 2 < 2 ? c / 2 : 2); } /* the last row: Space, backspace, (clear) */
 static void live(void);
-static void set_q(const char *q) { snprintf(S.q, sizeof S.q, "%.40s", q); S.liveAt = app_now() + 0.26; S.livePending = 1; }
+/* a link instead of words: a stream address or a magnet link, played as it is */
+static int is_link(const char *s) { while (*s == ' ') s++; return !strncasecmp(s, "http://", 7) || !strncasecmp(s, "https://", 8) || !strncasecmp(s, "magnet:", 7); }
+static void link_label(char *out, size_t cap);
+static void link_set(const char *u) { while (*u == ' ') u++; snprintf(S.link, sizeof S.link, "%s", u); char *e = S.link + strlen(S.link); while (e > S.link && (e[-1] == ' ' || e[-1] == '\n' || e[-1] == '\r')) *--e = 0;
+  { char nm[200]; link_label(nm, sizeof nm); snprintf(S.q, sizeof S.q, "%.40s", nm); } S.livePending = 0; live(); } /* (the field says what it is, never a cut address) */
+/* what a link is called: a magnet's name (dn=), else its file's name, else its site */
+static void link_label(char *out, size_t cap) { const char *u = S.link; out[0] = 0; char t[300] = "";
+  if (!strncasecmp(u, "magnet:", 7)) { const char *d = strstr(u, "dn="); if (d) { size_t l = strcspn(d + 3, "&"); snprintf(t, sizeof t, "%.*s", (int)(l < 290 ? l : 290), d + 3); } }
+  else { const char *h = strstr(u, "://"); h = h ? h + 3 : u; size_t hl = strcspn(h, "/?#"); const char *q = h + strcspn(h, "?#"), *sl = NULL; for (const char *p = h + hl; p < q; p++) if (*p == '/') sl = p;
+    if (sl && q - sl > 1) snprintf(t, sizeof t, "%.*s", (int)(q - sl - 1 < 290 ? q - sl - 1 : 290), sl + 1); else snprintf(t, sizeof t, "%.*s", (int)(hl < 290 ? hl : 290), h); }
+  size_t o = 0; for (const char *p = t; *p && o + 1 < cap; p++) { /* %20 and + as spaces, other %xx as their byte */
+    if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) { char hx[3] = { p[1], p[2], 0 }; out[o++] = (char)strtol(hx, NULL, 16); p += 2; } else out[o++] = *p == '+' ? ' ' : *p; }
+  out[o] = 0; if (!out[0]) snprintf(out, cap, "%s", T("Link")); }
+static int linkPhone; /* the link came from the phone page (else typed or pasted here) */
+static void play_link(void) {
+  if (!S.link[0]) return; Stream st; memset(&st, 0, sizeof st); char nm[200]; link_label(nm, sizeof nm);
+  if (!strncasecmp(S.link, "magnet:", 7)) { if (!sb_magnet_url(S.link, st.url, sizeof st.url)) { toast(T("This magnet link names no torrent"), 2600, NULL); return; } st.p2p = 1; }
+  else snprintf(st.url, sizeof st.url, "%s", S.link);
+  snprintf(st.name, sizeof st.name, "%s", nm); snprintf(st.title, sizeof st.title, "%s", nm);
+  fprintf(stderr, "[search] a link played (%s)\n", st.p2p ? "torrent" : "address");
+  { char host[96] = ""; if (!st.p2p) { const char *h = strstr(S.link, "://"); h = h ? h + 3 : S.link; size_t hl = strcspn(h, "/?#:"); snprintf(host, sizeof host, "%.*s", (int)(hl < 90 ? hl : 90), h); if (!strncmp(host, "www.", 4)) memmove(host, host + 4, strlen(host + 4) + 1); }
+    char sl[140]; if (host[0]) snprintf(sl, sizeof sl, "%s \xc2\xb7 %s", T("Direct link"), host); else snprintf(sl, sizeof sl, "%s", T("Direct link")); if (!st.p2p) player_next_src(sl, 0); } /* (a magnet: the engine's peers say it, as any torrent) */
+  player_link_from(linkPhone); player_next_art(T(linkPhone ? "Link from your phone" : "Your link"), "", "", ""); linkPhone = 0; player_play_at(&st, "movie", "link", "link", 0); } /* (its title: what it is; the file's own name stays the stream's, in its details) */
+static void set_q(const char *q) { S.link[0] = 0; snprintf(S.q, sizeof S.q, "%.40s", q); S.liveAt = app_now() + 0.26; S.livePending = 1; }
 static void type_key(int ki) {
   char q[64]; snprintf(q, sizeof q, "%s", S.q); size_t n = strlen(q);
   if (ki < NK) { if (n < 40) { q[n] = SKEYS[ki]; q[n + 1] = 0; } }
@@ -141,6 +168,10 @@ static void on_cat(ItemList *l, int cached, void *ud) { (void)cached; uintptr_t 
 static void urlenc(const char *s, char *out, size_t cap) { size_t o = 0; for (; *s && o + 4 < cap; s++) { unsigned char c = *s; if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.') out[o++] = c; else o += snprintf(out + o, cap - o, "%%%02X", c); } out[o] = 0; }
 static void live(void) {
   char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++;
+  if (!S.link[0] && is_link(p)) snprintf(S.link, sizeof S.link, "%s", p); /* (one typed in: a short one fits the field) */
+  if (S.link[0]) { S.tok++; for (int c = 0; c < S.ncat; c++) itemlist_clear(&S.cat[c]); S.ncat = 0; itemlist_clear(&S.top); itemlist_clear(&S.coll); S.drawn = 1; /* a link: one card, it plays; nothing searched */
+    Item *o = calloc(1, sizeof(Item)); snprintf(o->type, sizeof o->type, "link"); snprintf(o->id, sizeof o->id, "link"); snprintf(o->name, sizeof o->name, "%s", T("Play link"));
+    show(o, 1); S.nsug = 0; S.loading = 0; S.final = 1; S.staged = 0; results_draw_state(); return; }
   S.tok++; S.topDone = 0; S.topFail = 0; S.allFailed = 0; for (int c = 0; c < S.ncat; c++) { S.catDone[c] = 0; S.catFail[c] = 0; itemlist_clear(&S.cat[c]); } S.ncat = 0; S.drawn = 1;
   itemlist_clear(&S.top); itemlist_clear(&S.coll); S.collDone = 1; S.firstAt = 0;
   if (!*p) { show(calloc(1, sizeof(Item)), 0); S.nsug = 0; S.loading = 0; S.final = 1; S.staged = 0; results_draw_state(); return; } /* (cleared: the titles fade out where they are) */
@@ -151,7 +182,7 @@ static void live(void) {
 }
 static void cat_go(void) {
   char q[48]; snprintf(q, sizeof q, "%s", S.q); char *e = q + strlen(q); while (e > q && e[-1] == ' ') *--e = 0; const char *p = q; while (*p == ' ') p++;
-  CatalogDef defs[NCAT]; int n = sb_search_defs(p, defs, NCAT);
+  static CatalogDef defs[NCAT]; int n = sb_search_defs(p, defs, NCAT); /* (static: each holds its addon's whole address) */
   if (!n) { char enc[200]; urlenc(p, enc, sizeof enc); const char *ty[2] = { "movie", "series" }; /* no installed catalog searches: Cinemeta's */
     for (int i = 0; i < 2; i++) { memset(&defs[n], 0, sizeof defs[n]); snprintf(defs[n].type, sizeof defs[n].type, "%s", ty[i]); snprintf(defs[n].url, sizeof defs[n].url, CINEMETA "/catalog/%s/top/search=%s.json", ty[i], enc); n++; } }
   for (int c = 0; c < S.ncat; c++) itemlist_clear(&S.cat[c]); S.ncat = n; for (int c = 0; c < n; c++) S.catDone[c] = S.catFail[c] = 0;
@@ -165,28 +196,32 @@ static void phone_tick(void) {
   if (!S.qrOk && now - S.qrAt >= 2.5) phone_ask(); /* no network address yet: again in a moment */
   { static double keepAt; if (S.qrOk && now - keepAt > 20) { keepAt = now; char u[300]; if (httpd_url("", u, sizeof u) && strcmp(u, S.qrUrl)) snprintf(S.qrUrl, sizeof S.qrUrl, "%s", u); } } /* while the code shows: the server kept up, the code following the TV's address and port */
   if (!S.qrOk || now - S.typedAt < 2) return; S.typedAt = now;
-  char t[96]; int sq = httpd_typed(S.seqKnown ? S.seq : 0, t, sizeof t);
+  char t[2100]; int sq = httpd_typed(S.seqKnown ? S.seq : 0, t, sizeof t);
   if (!S.seqKnown) { S.seqKnown = 1; S.seq = sq; return; } /* what was typed before this visit stays out */
-  if (sq > S.seq) { S.seq = sq; S.phone = 1; app_glow_kick(); snprintf(S.q, sizeof S.q, "%.40s", t); S.livePending = 0; live(); }
+  if (sq > S.seq) { S.seq = sq; S.phone = 1; app_glow_kick(); if (is_link(t)) { link_set(t); return; } S.link[0] = 0; snprintf(S.q, sizeof S.q, "%.40s", t); S.livePending = 0; live(); }
 }
 static void enter(const void *p) { (void)p; S.zone = (S.zone == 2 && S.items.n) ? 2 : 0; timer_start(&S.in, 0.42f); results_draw_state(); S.typedAt = app_now() - 0.8; phone_ask(); }
 static void kbd_stop(void);
 static void leave(void) { kbd_stop(); } /* Search keeps its query and results for when you come back (the system keyboard put away) */
-static const Item *focused(void) { return S.zone == 2 && S.ri < S.items.n && !is_coll(&S.items.items[S.ri]) ? &S.items.items[S.ri] : NULL; } /* (a collection: no title menu) */
+static int is_lnk(const Item *it) { return !strcmp(it->type, "link"); }
+static const Item *focused(void) { return S.zone == 2 && S.ri < S.items.n && !is_coll(&S.items.items[S.ri]) && !is_lnk(&S.items.items[S.ri]) ? &S.items.items[S.ri] : NULL; } /* (a collection: no title menu) */
 static void ptr_off(void);
 static void kbd_start(void) { S.typing = 1; S.zone = 0; S.kr = -1; S.caretAt = app_now(); SDL_StartTextInput(); fprintf(stderr, "[search] the system keyboard asked for\n"); }
 static void kbd_stop(void) { if (!S.typing) return; S.typing = 0; SDL_StopTextInput(); }
-static void text_in(const char *u) { if (!S.typing || !u) return; char q[64]; snprintf(q, sizeof q, "%s", S.q); size_t n = strlen(q); for (const char *p = u; *p && n < 40; p++) { unsigned char c = (unsigned char)*p; q[n++] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (char)c; } q[n] = 0; set_q(q); } /* (letters as the on-screen keys type them) */
+static void typed_crumb(const char *u) { char w[48]; int n = 0; for (const unsigned char *p = (const unsigned char *)u; *p; p++) if ((*p & 0xc0) != 0x80) n++; snprintf(w, sizeof w, "typed %d character%s", n, n == 1 ? "" : "s"); app_breadcrumb(w); } /* (how much, never what) */
+static void text_in(const char *u) { if (!S.typing || !u) return; if (!strcmp(u, "\b")) { type_key(NK + 1); return; } /* (the TV keyboard's delete key: #113) */ typed_crumb(u); if (is_link(u) && strlen(u) > 12) { link_set(u); return; } /* (a link pasted in whole) */ char q[64]; snprintf(q, sizeof q, "%s", S.q); size_t n = strlen(q); for (const char *p = u; *p && n < 40; p++) { unsigned char c = (unsigned char)*p; q[n++] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (char)c; } q[n] = 0; set_q(q); } /* (letters as the on-screen keys type them) */
 /* what a real keyboard types while the system keyboard is not up (a platform that gets it: Android TV's air mice and
    keyboards): straight into the field, as the on-screen letters do ("\b" a backspace, " " a space). Opening the system
    keyboard on the first letter lost or doubled the next ones while it came up */
 void search_typed(const char *u) {
   if (!u || !*u || S.typing) return;
+  typed_crumb(u);
+  if (is_link(u) && strlen(u) > 12) { link_set(u); return; } /* (a link pasted in whole) */
   if (!strcmp(u, "\b")) { type_key(NK + 1); return; }
   if (!strcmp(u, " ")) { type_key(NK); return; }
   char q[64]; snprintf(q, sizeof q, "%s", S.q); size_t n = strlen(q);
   for (const char *p = u; *p && n < 40; p++) { unsigned char c = (unsigned char)*p; q[n++] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : (char)c; } q[n] = 0; set_q(q); }
-static void kbd_tap(int i, int b) { (void)i; (void)b; ptr_off(); if (!S.typing) { S.zone = 0; S.kr = -1; } } /* the pointer on the bar's keyboard button: focused only; the click's OK opens the system keyboard as the remote's does (opened here, the pointer resting on it opened it, and a click's own OK then closed it at once) */
+static void kbd_tap(int i, int b) { (void)i; (void)b; ptr_off(); if (!S.typing) { S.zone = 0; S.kr = -1; } } /* the pointer on the bar's keyboard button: focused only; the click's OK opens the system keyboard as the remote's does (opened here, the pointer resting on it opened it, and a click opened it and its own OK closed it again) */
 static int key(int k) {
   int rows = rows_of(), C = SGC; int z0 = S.zone, kr0 = S.kr, kc0 = S.kc, si0 = S.si, ri0 = S.ri;
   if (S.typing) { /* the system keyboard: Enter to the results, Backspace a letter (none left: done), an arrow done */
@@ -221,7 +256,7 @@ static int key(int k) {
     else if (k == K_RIGHT) { if (c < C - 1 && S.ri < S.items.n - 1) S.ri++; }
     else if (k == K_UP) { if (r > 0) S.ri -= C; else if (S.nsug) S.zone = 1; }
     else if (k == K_DOWN) { if (S.ri + C < S.items.n) S.ri += C; else if (r < (S.items.n - 1) / C) S.ri = S.items.n - 1; }
-    else if (k == K_OK) { const Item *it = &S.items.items[S.ri]; if (is_coll(it)) { DetailParams dp; memset(&dp, 0, sizeof dp); dp.it = *it; app_go(SCR_SIM, &dp, 0); } else app_open_item(it); return 1; }
+    else if (k == K_OK) { const Item *it = &S.items.items[S.ri]; if (is_lnk(it)) { play_link(); return 1; } if (is_coll(it)) { DetailParams dp; memset(&dp, 0, sizeof dp); dp.it = *it; app_go(SCR_SIM, &dp, 0); } else app_open_item(it); return 1; }
     else if (k == K_BACK) { S.zone = 0; return 1; }
     if (z0 == S.zone && ri0 == S.ri) nudge_start(&S.nudge, k);
   }
@@ -319,22 +354,26 @@ static void draw(void) {
   /* the posters show in reading order: each once it is in and the one before it shows (1.2 s after the results came,
      whatever is in shows), 50 ms apart, so they never land scattered */
   GLuint tex[SMAX]; const char *srcs[SMAX];
-  for (int i = 0; i < S.items.n && i < SMAX; i++) { const Item *it = &S.items.items[i]; const TmdbLoc *L = is_coll(it) ? NULL : tmdb_loc(it->type, it->id, 1); /* translated poster and name, in place when they land */
-    srcs[i] = L && L->poster && L->poster[0] ? L->poster : S.pu[i]; tex[i] = srcs[i][0] ? img_get_shaped(srcs[i], 236, 354, 16, 0) : 0;
+  for (int i = 0; i < S.items.n && i < SMAX; i++) { const Item *it = &S.items.items[i]; const TmdbLoc *L = is_coll(it) || is_lnk(it) ? NULL : tmdb_loc(it->type, it->id, 1); /* translated poster and name, in place when they land */
+    srcs[i] = is_lnk(it) ? "" : L && L->poster && L->poster[0] ? L->poster : S.pu[i]; tex[i] = srcs[i][0] ? img_get_shaped(srcs[i], 236, 354, 16, 0) : 0;
     int in = tex[i] || !srcs[i][0] || img_shaped_failed(srcs[i], 236, 354, 16, 0);
     if (!S.cs[i].revealAt && in) { double prev = i ? S.cs[i - 1].revealAt : 0; if (!i || prev > 0 || now - S.swapAt > 1.2) S.cs[i].revealAt = fmax(fmax(now, S.born[i]), prev + 0.05); } }
   for (int g = 0; g < S.ngh; g++) { float ga = 1 - (float)((now - S.gh[g].goneAt) / 0.18); if (ga <= 0) continue; /* (leaving: a short fade where it was) */
     gfx_opacity_push(ga); GLuint t = S.gh[g].pu[0] ? img_get_shaped(S.gh[g].pu, 236, 354, 16, 0) : 0; if (t) ph_picture(t, S.gh[g].x, S.gh[g].y, 236, 354, 16, WHITE_A(255)); else ph_surface(S.gh[g].x, S.gh[g].y, 236, 354, 16);
     text_draw(S.gh[g].it.name, rtl ? S.gh[g].x + 236 - 2 : S.gh[g].x + 2, S.gh[g].y + 354 + 12, 25, 600, WHITE_A(217), 0, 232, al); gfx_opacity_pop(); }
   for (int pass = 0; pass < 2; pass++) for (int i = 0; i < S.items.n && i < SMAX; i++) { if ((i == fi) != pass) continue; /* the focused poster last, over its neighbours as it grows */
-    float x, y; card_xy(i, &x, &y); const Item *it = &S.items.items[i]; const TmdbLoc *L = is_coll(it) ? NULL : tmdb_loc(it->type, it->id, 1);
+    float x, y; card_xy(i, &x, &y); const Item *it = &S.items.items[i]; const TmdbLoc *L = is_coll(it) || is_lnk(it) ? NULL : tmdb_loc(it->type, it->id, 1);
     float ba = (float)((now - S.born[i]) / 0.24); if (ba <= 0) continue; ba = ba >= 1 ? 1 : 1 - powf(1 - ba, 2); if (ba < 1) gfx_opacity_push(ba); /* (its own fade, once, after the one before) */
     if (pass) x += app_card_shake_dx(); /* (a collection held: it shakes softly) */
     unsigned long long lk = lift_key(&S, i); lift_begin(lk, pass, pass && !is_coll(it) ? hp : 0, x, y, 236, 354, 16);
     float ra = S.cs[i].revealAt > 0 ? (float)((now - S.cs[i].revealAt) / 0.22) : 0; ra = ra <= 0 ? 0 : ra >= 1 ? 1 : ra * ra * (3 - 2 * ra);
     int gone = !srcs[i][0] || (tex[i] == 0 && img_shaped_failed(srcs[i], 236, 354, 16, 0)); /* (no poster to be had: its stand-in, never an empty card) */
-    if (gone && ra > 0) card_standin(it, x, y, 236, 354, 16, 0, is_coll(it) ? 44 : 0); /* (a collection: its tag stays clear) */
-    else if (ra < 1) { if (gone) ph_surface(x, y, 236, 354, 16); else ph_picture(0, x, y, 236, 354, 16, WHITE_A(255)); } /* (its turn not come: the waiting surface) */
+    if (is_lnk(it)) { char nm[200]; link_label(nm, sizeof nm); /* a link: the play mark on the app's glass, what it is under it */
+      gfx_rrect(x, y, 236, 354, 16, WHITE_A(pass ? 40 : 24)); gfx_ring(x, y, 236, 354, 16, 1.2f, WHITE_A(40));
+      gfx_circle(x + 118, y + 140, 50, pass ? WHITE_A(245) : WHITE_A(60)); icon_draw("play", x + 118 - 22 + 4, y + 140 - 22, 44, pass ? RGBA(18, 17, 26, 255) : WHITE_A(240));
+      text_draw_wrapped(nm, x + 118, y + 224, 196, 3, 22, 600, WHITE_A(220), 0, ALIGN_CENTER, 28); }
+    else if (gone && ra > 0) card_standin(it, x, y, 236, 354, 16, 0, is_coll(it) ? 44 : 0); /* (a collection: its tag stays clear) */
+    else if (ra < 1 && !is_lnk(it)) { if (gone) ph_surface(x, y, 236, 354, 16); else ph_picture(0, x, y, 236, 354, 16, WHITE_A(255)); } /* (its turn not come: the waiting surface) */
     if (ra > 0 && tex[i]) { if (ra < 1) gfx_opacity_push(ra); ph_picture(tex[i], x, y, 236, 354, 16, WHITE_A(255)); if (ra < 1) gfx_opacity_pop(); }
     if (is_coll(it)) { const char *tg = T("Collection"); float fs = 18, tw = text_width(tg, fs, 700, 0.2f), h = 32, w = 12 + 8 + 8 + tw + 12, px = rtl ? x + 236 - 12 - w : x + 12, py = y + 354 - 12 - h; /* a collection: the app's glass tag on its poster */
       gfx_rrect(px, py, w, h, h / 2, BLACK_A(165)); gfx_ring(px, py, w, h, h / 2, 1.2f, WHITE_A(44)); gfx_circle(px + 12 + 4, py + h / 2, 4, ACC2 | 0xff000000u); text_draw(tg, px + 12 + 8 + 8, py + (h - text_line_height(fs)) / 2, fs, 700, WHITE_A(240), 0.2f, 0, ALIGN_LEFT); }
@@ -347,3 +386,11 @@ static void draw(void) {
 }
 void search_dev_query(const char *q) { snprintf(S.q, sizeof S.q, "%.40s", q); S.livePending = 0; live(); } /* (development: SB_OPEN="search:dune") */
 Screen searchScreen = { enter, leave, key, tick, draw, focused, NULL, text_in };
+/* "Play on TV" on the phone's page: the link plays at once, wherever the app is (only links sent after the page's
+   server started on this run; one a second at most is looked at) */
+void search_link_tick(void) {
+  static int seen = -1; static double at; double now = app_now(); if (now - at < 0.5) return; at = now;
+  char u[2100]; int sq = httpd_play_link(seen < 0 ? 0 : seen, u, sizeof u); if (seen < 0) { seen = sq; return; }
+  if (sq <= seen) return; seen = sq; snprintf(S.link, sizeof S.link, "%s", u); app_glow_kick();
+  fprintf(stderr, "[search] a playback link from the phone: played\n"); linkPhone = 1; play_link(); }
+

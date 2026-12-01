@@ -6,6 +6,7 @@ Third-party code in this app and its licences:
 - SHA-256 and AES (third_party/crypto): Brad Conte's crypto-algorithms, public domain (crypto-algorithms-public-domain.txt).
 - P-256 key exchange (third_party/crypto/uecc): micro-ecc by Kenneth MacKay, BSD-2-Clause (micro-ecc-BSD-2-Clause.txt).
 - FreeType, HarfBuzz, FriBidi, libass (ISC, 0.17.5), cJSON, stb, qrcodegen, libwebp, SDL2: their licences ship with their sources in third_party/.
+- Icons: some drawn from Lucide (ISC, lucide-ISC.txt); the Settings icon is Phosphor Icons' sliders-horizontal, bold (MIT, phosphor-MIT.txt).
 Android TV app (the APK) also ships:
 - AndroidX Media3 / ExoPlayer (Apache-2.0), the video player.
 - Jellyfin's Media3 FFmpeg audio decoder (org.jellyfin.media3:media3-ffmpeg-decoder), built on FFmpeg (LGPL 2.1 or later,

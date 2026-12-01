@@ -4,7 +4,8 @@
    frame. No threads: two non-blocking sockets polled per frame while idle.
    The messages are JSON objects named by "type": the phone sends hello, then pair (the code) once, and later play,
    pause, resume, seek, stop, playnow, key, sub, subdelay, audio, tracks?, settings and account (and playbest, when the TV said
-   "caps":["best"] in its ready: the TV chooses the stream itself); the TV answers each and sends
+   "caps":["best"] in its ready: the TV chooses the stream itself), and profiles, plib and plibitems when it said
+   "profiles" (core/profsync.h: the shapes; play and playbest then carry "profile"); the TV answers each and sends
    its state (what plays, where, paused or not) about once a second. */
 #ifndef SB_CAST_H
 #define SB_CAST_H
@@ -19,6 +20,8 @@ typedef struct {
   const char *poster, *background, *logo;  /* the title's pictures as the phone has them ("" when not sent) */
   double pos; int season, episode;
   const CastSub *subs; int nsubs;
+  const char *profile;                     /* the caster's profile ("" an old phone: the TV's own) */
+  const char *pv;                          /* a phone's download: its seek previews file, served beside it (NULL / "": none) */
 } CastPlay;
 enum { CAST_IDLE, CAST_LOADING, CAST_PLAYING, CAST_PAUSED, CAST_ENDED, CAST_ERROR, CAST_CHOOSING }; /* choosing: the TV is finding the best stream (playbest) */
 enum { CAST_K_UP = 1, CAST_K_DOWN, CAST_K_LEFT, CAST_K_RIGHT, CAST_K_OK, CAST_K_BACK, CAST_K_HOME, CAST_K_PLAY, CAST_K_PAUSE };
@@ -43,6 +46,9 @@ typedef struct {
   int (*sync)(char *st, int cap);                           /* the subtitles' Sync: 1 running, 0 done (st: its words, "" when quiet), -1 nothing to tell; NULL: not sent */
   const char *(*p2p)(void);                                  /* a torrent's peers and speed as the player's corner shows them ("" when none), for a phone's remote; NULL: not sent */
   int (*previews)(int *pct, int *target, int *eta);         /* waiting for the seek previews before the film starts: 1 (pct made of 100, the target, eta s or 0 not known yet), else 0; NULL: not sent */
+  struct cJSON *(*prof)(const char *t, const struct cJSON *msg); /* "profiles", "plib", "plibitems" taken; the messages to answer with (a cJSON array, taken) or NULL; NULL: "profiles" not in ready's caps */
+  int (*trakt)(void);                                        /* 1: this TV tells Trakt about what plays (the state says so; the phone then does not) */
+  void (*pswitch)(const char *id, const char *phone);       /* the phone switched person ("pswitch", only with "profiles" in ready's caps): the TV follows; phone: its name from hello ("" unknown) */
   void (*chips)(void *arr);                                  /* the player's info line as it shows it (a cJSON array: {t, i icon, b bold} or {sep}), for a phone's remote; NULL: not sent */
 } CastHooks;
 

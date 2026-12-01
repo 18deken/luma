@@ -22,6 +22,12 @@ TARBALL="$ORIGIN_BUILD/src/ffmpeg-$VERSION.tar.xz"
 [ -f "$TARBALL" ] || curl -fsSL -o "$TARBALL" "https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz"
 echo "$SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null
 SRC="$W/ffmpeg-$VERSION"; [ -f "$SRC/configure" ] || tar -xJf "$TARBALL" -C "$W"
+# One change to the pinned source (#131, as FFmpeg 8.0 does it): hevc_mp4toannexb puts a Matroska header's parameter sets
+# in front of an IRAP packet's own, so a stale header PPS no longer overrides every keyframe's (pale, pink Dolby Vision)
+HPATCH="$ROOT/tools/dts/ffmpeg-hevc-ps-order.patch"; HFILE=libavcodec/bsf/hevc_mp4toannexb.c
+if [ "$(cat "$SRC/.sb-hevc-patch" 2>/dev/null)" != "$(shasum "$HPATCH" | cut -c1-40)" ]; then   # (the file as released, then this very patch: never an older one left in)
+  tar -xJf "$TARBALL" -C "$W" "ffmpeg-$VERSION/$HFILE" && patch -s -d "$SRC" -p1 < "$HPATCH" && shasum "$HPATCH" | cut -c1-40 > "$SRC/.sb-hevc-patch"
+fi
 B="$W/build-$TARGET"; P="$W/prefix-$TARGET"
 # What the converter needs and nothing more: the DTS decoder (the core only is decoded, never the lossless XLL
 # extension), TrueHD / MLP, the AC3 encoder, the Matroska and MP4 readers, the MPEG-TS writer, the parsers and the
@@ -30,7 +36,11 @@ COMPONENTS="--disable-everything --enable-decoder=dca,truehd,mlp --enable-encode
   --enable-parser=dca,h264,hevc,ac3,aac,mlp --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,dca_core"
 # The H.264 and HEVC decoders too, for seek previews (LGPL as the rest, no scaler). In every build, releases too (the
 # owner's decision, 2026-11-13); SBD_PREVIEW=0 leaves them out, and a library without them simply has no previews.
-PV=""; if [ "${SBD_PREVIEW:-1}" = 1 ]; then COMPONENTS="$COMPONENTS --enable-decoder=h264,hevc"; PV="-prev"; fi
+case "$TARGET" in atv-*) PVD=0 ;; *) PVD=1 ;; esac   # (Android TV: its previews have their own library, libsbprev; this one never exports sbd_prev_get there)
+PV=""; if [ "${SBD_PREVIEW:-$PVD}" = 1 ]; then COMPONENTS="$COMPONENTS --enable-decoder=h264,hevc"; PV="-prev"; fi
+# The picture subtitle decoders (PGS, VobSub, DVB), for the app's own drawing of a film's picture subtitles where the
+# TV can't (the owner's ask, 2026-11-30): in every build; SBD_SUBS=0 leaves them out (no picture subtitles of our own).
+SB=""; if [ "${SBD_SUBS:-1}" = 1 ]; then COMPONENTS="$COMPONENTS --enable-decoder=pgssub,dvdsub,dvbsub"; SB="-subs"; fi
 COMMON="--disable-autodetect --enable-zlib --disable-shared --enable-static --enable-pic --disable-programs --disable-doc --disable-debug \
   --disable-network --disable-avdevice --disable-avfilter --disable-swscale --disable-postproc --enable-avcodec --enable-avformat \
   --enable-avutil --enable-swresample --disable-iconv"
@@ -57,19 +67,20 @@ case "$TARGET" in
 esac
 CONF="$COMMON $COMPONENTS $ARCH"
 B="$B$PV"; P="$P$PV"; mkdir -p "$B"   # (each kind its own build folder: switching never rebuilds the other)
-if [ ! -f "$P/lib/libavformat.a" ] || [ "$(cat "$B/.conf" 2>/dev/null)" != "$CONF $XC" ]; then
+PSUM="$(shasum "$ROOT/tools/dts/ffmpeg-hevc-ps-order.patch" | cut -c1-12)"   # (the source change counts as the configuration: a new one builds FFmpeg again)
+if [ ! -f "$P/lib/libavformat.a" ] || [ "$(cat "$B/.conf" 2>/dev/null)" != "$CONF $XC $PSUM" ]; then
   echo "== FFmpeg $VERSION ($TARGET)"
   (cd "$B" && "$SRC/configure" --prefix="$P" $CONF --extra-cflags="$XC" --extra-ldflags="$XL" >/dev/null \
     && { [ "$TARGET" != webos ] || sed -i '' 's/#define HAVE_SYSCTL 1/#define HAVE_SYSCTL 0/' config.h; } \
     && make -j"${FFMPEG_JOBS:-4}" >/dev/null && make install >/dev/null)   # (the compiler's newer libc headers make configure see a sysctl glibc 2.17 never had)
-  echo "$CONF $XC" > "$B/.conf"
+  echo "$CONF $XC $PSUM" > "$B/.conf"
 fi
 # the line a rebuild needs (local paths left out), kept beside the LGPL text
 L="$ROOT/third_party/licenses"; mkdir -p "$L"
 cp "$SRC/COPYING.LGPLv2.1" "$L/ffmpeg-LGPL-2.1.txt"
 { echo "FFmpeg $VERSION (LGPL 2.1 or later), linked statically into libsbdts, a shared library of its own: it can be rebuilt"
   echo "and replaced, or relinked against another FFmpeg built the same way. Source: https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz"
-  echo "SHA-256 $SHA256, unmodified. The converter's own source and the build recipe: tools/build-ffmpeg.sh, tools/dts/sbdts.c."
+  echo "SHA-256 $SHA256, with one change: tools/dts/ffmpeg-hevc-ps-order.patch (hevc_mp4toannexb, #131), applied by the build. The converter's own source and the build recipe: tools/build-ffmpeg.sh, tools/dts/sbdts.c."
   echo; echo "configure (the TV):"; echo "  $COMMON $COMPONENTS" | sed "s#$HOME#~#g"
   echo "  --enable-cross-compile --arch=arm --target-os=linux (zig cc -target arm-linux-gnueabi.2.17 -mcpu=cortex_a9-neon -mfloat-abi=softfp), HAVE_SYSCTL 0"
 } > "$L/ffmpeg-SOURCE.txt"
@@ -96,15 +107,15 @@ echo "libdovi (dolby_vision 3.3.2, MIT, https://github.com/quietvoid/dovi_tool) 
 mkdir -p "$(dirname "$OUT")"
 LIBS="$P/lib/libavformat.a $P/lib/libavcodec.a $P/lib/libswresample.a $P/lib/libavutil.a $DOVI"
 if [ "$TARGET" = webos ]; then
-  if [ -n "$PV" ]; then echo '{ global: sbd_get; sbd_prev_get; local: *; };' > "$TC/exports.map"; else echo '{ global: sbd_get; local: *; };' > "$TC/exports.map"; fi
-  "$TC/cc" -std=c11 -O2 -fPIC -shared -fvisibility=hidden -D_GNU_SOURCE ${PV:+-DSBD_PREVIEW} -I"$P/include" -I"$ROOT/src" -ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build -ffile-prefix-map=$ROOT=/app \
+  echo "{ global: sbd_get;${PV:+ sbd_prev_get;}${SB:+ sbd_sub_get;} local: *; };" > "$TC/exports.map"
+  "$TC/cc" -std=c11 -O2 -fPIC -shared -fvisibility=hidden -D_GNU_SOURCE ${PV:+-DSBD_PREVIEW} ${SB:+-DSBD_SUBS} -I"$P/include" -I"$ROOT/src" -ffile-prefix-map=$W=/ffmpeg -ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build -ffile-prefix-map=$ROOT=/app \
     "$ROOT/tools/dts/sbdts.c" $LIBS "$SDK/usr/lib/libz.so" "$SDK/lib/libgcc_s.so.1" -Wl,--gc-sections -Wl,-T,"$ROOT/tools/webos-relocs.ld" -Wl,--version-script="$TC/exports.map" -Wl,--strip-all -Wl,-soname,libsbdts.so -lpthread -lm -o "$OUT"
   python3 "$ROOT/tools/relocs-check.py" "$OUT"   # (webOS 3 starts it only with them together)
 elif [ -n "${ABI:-}" ]; then
-  echo '{ global: sbd_get; local: *; };' > "$TC/exports.map"
-  "$TC/cc" -std=c11 -O2 -fPIC -shared -fvisibility=hidden -D_GNU_SOURCE -I"$P/include" -I"$ROOT/src" -ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build -ffile-prefix-map=$ROOT=/app \
+  echo "{ global: sbd_get;${SB:+ sbd_sub_get;} local: *; };" > "$TC/exports.map"   # (Android TV: picture subtitles drawn by the app, as everywhere)
+  "$TC/cc" -std=c11 -O2 -fPIC -shared -fvisibility=hidden -D_GNU_SOURCE ${SB:+-DSBD_SUBS} -I"$P/include" -I"$ROOT/src" -ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build -ffile-prefix-map=$ROOT=/app \
     "$ROOT/tools/dts/sbdts.c" $LIBS -lz -lm -ldl -llog -Wl,--gc-sections -Wl,--version-script="$TC/exports.map" -Wl,--strip-all -Wl,-z,max-page-size=16384 -Wl,-soname,libsbdts.so -o "$OUT"
 else
-  cc -std=c11 -O2 -shared -fvisibility=hidden -D_GNU_SOURCE ${PV:+-DSBD_PREVIEW} -I"$P/include" -I"$ROOT/src" "$ROOT/tools/dts/sbdts.c" $LIBS -lz -Wl,-dead_strip -o "$OUT"
+  cc -std=c11 -O2 -shared -fvisibility=hidden -D_GNU_SOURCE ${PV:+-DSBD_PREVIEW} ${SB:+-DSBD_SUBS} -I"$P/include" -I"$ROOT/src" "$ROOT/tools/dts/sbdts.c" $LIBS -lz -Wl,-dead_strip -o "$OUT"
 fi
 ls -l "$OUT" | awk '{printf "%s  %.1f MB\n", $NF, $5/1048576}'

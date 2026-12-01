@@ -17,4 +17,6 @@ int  traktrows_is(const char *url);
 void traktrows_fetch(const char *url, NetCb cb, void *ud);
 /* a new connection: the rows' kept copies go (another Trakt account's must never show first) */
 void traktrows_forget(void);
+int  traktrows_on(void);               /* Home has Trakt's own rows (connected, the setting on, no official Trakt addon) */
+void traktrows_forget_watchlist(void); /* the watchlist rows' kept copies dropped: asked of Trakt again next time Home is made */
 #endif

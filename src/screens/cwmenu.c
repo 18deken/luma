@@ -5,6 +5,7 @@
 #include "screens/livehub.h"
 #include "core/notify.h"
 #include "screens/board.h"
+#include "screens/homeedit.h"
 #include "ui/sound.h"
 #include "ui/orbs.h"
 #include "screens/cwmenu.h"
@@ -30,19 +31,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include "core/hit.h"
+#include "core/taste.h"
 
 #define CW 640.0f
 #define PX 36.0f
 #define IH 64.0f    /* an option, and 4 between them */
-enum { A_STREAMS, A_PLAY, A_RESTART, A_DETAILS, A_WATCHED, A_TRAILER, A_SIMILAR, A_REVIEWS, A_LIB, A_DISMISS, A_PIN, A_FORGET, A_CHSTREAMS };
+enum { A_STREAMS, A_PLAY, A_RESTART, A_DETAILS, A_WATCHED, A_TRAILER, A_SIMILAR, A_REVIEWS, A_LIB, A_DISMISS, A_PIN, A_FORGET, A_CHSTREAMS, A_EDITHOME, A_MARK };
 static struct {
-  int open, closing, idx, n; int acts[9]; char labels[9][96]; const char *icons[9]; Item it; char kind[32], sub[400];
+  int open, closing, idx, n; int acts[12]; char labels[12][96]; const char *icons[12]; int mk; /* mk: the mark under the focus on the marks' row (0 Love, 1 Like, 2 Not for me) */ Item it; char kind[32], sub[400];
   Tween x, op; /* the panel's slide and fade: an even ease-out (the quick-tween curve put it all in the first two frames) */ Tween out, grow; double openAt; SGlass glass; FPill pill; Nudge nudge; float h, titleLines;
   float from[5]; /* the card that was held, as it sat on screen: Reviews grows out of it */
   Screen *under; /* the overlay it opened over (All channels): it has the keys again when the menu closes */
 } M;
 static void close(void) { if (!M.open) return; M.open = 0; M.closing = 1; app_occluder_drop(); if (app_overlay) app_overlay = M.under; M.under = NULL; tween_set(&M.out, M.op.v); tween_to(&M.out, 0, 0.18f, EASE_IN_OUT); tween_to(&M.x, 28, 0.2f, EASE_CSS_EASEOUT); }
-static void add(int a, const char *icon, const char *label) { if (M.n >= 9) return; M.acts[M.n] = a; M.icons[M.n] = icon; snprintf(M.labels[M.n], sizeof M.labels[M.n], "%s", label); M.n++; }
+static void add(int a, const char *icon, const char *label) { if (M.n >= 12) return; M.acts[M.n] = a; M.icons[M.n] = icon; snprintf(M.labels[M.n], sizeof M.labels[M.n], "%s", label); M.n++; }
 static void on_meta_toggle(cJSON *m, void *ud) { (void)ud; Item it = M.it; lib_toggle_watched(&it, js_arr(m, "videos")); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_refresh_watched(); }
 /* what an action did, said on the title's own card: a glass chip over it ("Added to Library", "Marked as watched");
    adding, it then folds into its icon, which flies up to the Library tab in one eased arc (a faint trail behind it)
@@ -145,14 +147,17 @@ static void act(int a) {
     case A_RESTART: close(); app_play_from_start(&it); break;
     case A_DETAILS: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_DETAIL, &p, 0); break; }
     case A_WATCHED: { int was = lib_is_marked_watched(&it); sound_play(SND_TOGGLE); if (was) fx_start(4, "eyeOff", T("Marked as unwatched")); else { fx_start(3, "check", T("Marked as watched")); card_mark_pop(it.id); } } close(); if (!strcmp(it.type, "series")) { cJSON *m = sb_meta_cached(it.type, it.id); if (m) on_meta_toggle(m, NULL); else sb_meta(it.type, it.id, on_meta_toggle, NULL); } else on_meta_toggle(NULL, NULL); break;
+    case A_EDITHOME: close(); homeedit_open(); break;
     case A_DISMISS: sound_play(SND_TOGGLE); close(); if (it.cw) { notify_cw_dismiss(&it); tw_play_drop(it.id); } else notify_up_dismiss(&it); /* (Trakt's pause of it: deleted there too) */ app_refresh_boards(); break; /* (the card fades where it stood, the rest glide over) */
     case A_PIN: { int on = !live_pinned(it.id); sound_play(SND_TOGGLE); live_pin(&it, on); fx_start(on ? 1 : 2, on ? "star" : "minus", T(on ? "Added to favorites" : "Removed from favorites")); close(); board_invalidate(); board_rebuild(); break; }
     case A_FORGET: sound_play(SND_TOGGLE); live_forget(it.id); fx_start(2, "minus", T("Removed from Live now")); close(); board_invalidate(); board_rebuild(); break;
     case A_CHSTREAMS: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; snprintf(p.it.videoId, sizeof p.it.videoId, "%s", it.id); p.openStreams = 1; app_go(SCR_DETAIL, &p, 0); break; } /* every stream, to pick one */
     case A_TRAILER: close(); detail_trailer(it.type, it.id, it.name); break;
-    case A_SIMILAR: { close(); DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_SIM, &p, 0); break; }
+    case A_SIMILAR: { close(); if (SB_TASTE_MORE && SCR == SCR_DISC) { board_more_like(&it); break; } /* (Discover: the spotlight on its nearest titles, in place) */ DetailParams p; memset(&p, 0, sizeof p); p.it = it; app_go(SCR_SIM, &p, 0); break; }
     case A_REVIEWS: { int i = 0; while (i < M.n && M.acts[i] != A_REVIEWS) i++; /* out of the Reviews option itself; the menu stays, under them, and has the keys again when they fold back into it */
       float by = SB_H / 2 - M.h / 2 + items_y() + i * (IH + 4); revpanel_from_button(); revpanel_show(&it, 0, card_x() + PX, by, CW - 2 * PX, IH, 16); break; }
+    case A_MARK: { static const int MK[3] = { TASTE_LOVE, TASTE_LIKE, TASTE_NO }; int want = MK[M.mk < 3 ? M.mk : 0], was = taste_mark(it.id), m = was == want ? TASTE_NONE : want; /* (the one it has: taken away) */
+      sound_play(SND_TOGGLE); taste_set_mark(it.id, it.type, m); fx_start(4, taste_mark_icon(m ? m : was), m ? taste_mark_name(m) : T("Mark removed")); close(); app_refresh_boards(); break; }
     case A_LIB: { int in = lib_has(it.id); sound_play(SND_TOGGLE); fx_start(in ? 2 : 1, in ? "minus" : "plus", T(in ? "Removed from Library" : "Added to Library")); sb_poster_of(&it, FX.poster, sizeof FX.poster); } lib_toggle(&it); close(); app_refresh_boards(); if (SCR == SCR_DETAIL) detail_paint_lib(); break;
   }
 }
@@ -161,6 +166,8 @@ static int key(int k) {
   if (k == K_DOWN) M.idx = M.idx + 1 < M.n ? M.idx + 1 : M.idx;
   else if (k == K_UP) M.idx = M.idx > 0 ? M.idx - 1 : 0;
   else if (k == K_OK) { act(M.acts[M.idx]); return 1; }
+  else if ((k == K_LEFT || k == K_RIGHT) && M.idx < M.n && M.acts[M.idx] == A_MARK) { int d = app_mirror_key(k) == K_RIGHT ? 1 : -1; /* the marks' row: along its three; before the first, the menu closes as Left does */
+    if (M.mk + d >= 0 && M.mk + d < 3) { M.mk += d; sound_focus(); return 1; } if (d < 0) { close(); return 1; } nudge_start(&M.nudge, k); return 1; }
   else if (k == K_LEFT || k == K_BACK) { close(); return 1; }
   if (M.idx == i0) nudge_start(&M.nudge, k);
   return 1;
@@ -172,6 +179,8 @@ static void tick(float dt) {
   if (M.open) fpill_to(&M.pill, 0, M.idx * (IH + 4), CW - 2 * PX, IH, GLIDE_DUR);
 }
 static void item_focus(int i, int b) { (void)b; if (M.idx != i) M.idx = i; }
+static void mark_focus(int i, int b) { (void)b; M.idx = i / 3; M.mk = i % 3; }
+static void mark_act(int i, int b) { (void)b; M.idx = i / 3; M.mk = i % 3; act(A_MARK); }
 static void item_act(int i, int b) { (void)b; M.idx = i; act(M.acts[i]); }
 static void outside_act(int a, int b) { (void)a; (void)b; close(); }
 static float card_x(void) { return app_rtl() ? 32 : SB_W - 32 - CW; }
@@ -199,9 +208,19 @@ static void draw_menu(void) {
     /* the options rise in one after another as the card opens */
     float d = i == 0 ? 0 : (i < 5 ? i : 4) * 0.025f, k = ease_quint((since - d) / 0.22f), ia = M.open ? k : 1, iy2 = M.open ? 10 * (1 - k) : 0;
     if (M.closing) { float o = 1 - M.out.v; iy2 = 6 * o * (1 + 0.1f * (M.n - 1 - i)); } /* leaving, they sink, the last ones furthest */
-    if (M.open && rk <= 0.001f) hit_add(x0, iy, W, IH, item_focus, item_act, i, 0);
+    if (M.open && rk <= 0.001f && M.acts[i] != A_MARK) hit_add(x0, iy, W, IH, item_focus, item_act, i, 0);
     if (ia < 1) gfx_opacity_push(ia);
     float ix = rtl ? x0 + W - 20 - 30 + nx : x0 + 20 + nx, ty = iy + iy2 + ny;
+    if (M.acts[i] == A_MARK) { /* the marks' row: Love, Like, Not for me side by side, the name of the one under the focus (or the one it has) after them */
+      static const int MK[3] = { TASTE_LOVE, TASTE_LIKE, TASTE_NO }; int cur = taste_mark(M.it.id); float bx = rtl ? x0 + W - 12 - 48 + nx : x0 + 12 + nx; const char *nm = NULL;
+      for (int j = 0; j < 3; j++) { float cx0 = bx + (rtl ? -1 : 1) * j * 56, cyc = ty + IH / 2; int sel = f && M.mk == j, has = cur == MK[j];
+        if (sel) gfx_circle(cx0 + 24, cyc, 24, WHITE_A(235)); else if (has) gfx_circle(cx0 + 24, cyc, 24, f ? col_alpha(ACC_FG, 0.22f) : acc_a(0.5f));
+        icon_draw(taste_mark_icon(MK[j]), cx0 + 24 - 13, cyc - 13, 26, sel ? RGB(20, 20, 26) : f ? ACC_FG : has ? WHITE_A(255) : WHITE_A(176));
+        if (M.open && rk <= 0.001f) hit_add(cx0, iy, 48, IH, mark_focus, mark_act, i * 3 + j, 0);
+        if (sel) nm = taste_mark_name(MK[j]); }
+      if (!nm) nm = cur ? taste_mark_name(cur) : NULL;
+      if (nm) text_draw(nm, rtl ? bx - 2 * 56 - 16 : bx + 3 * 56 + 8, ty + (IH - text_line_height(27)) / 2, 27, 600, f ? ACC_FG : WHITE_A(217), 0, W - 3 * 56 - 40, al);
+      if (ia < 1) gfx_opacity_pop(); continue; }
     icon_draw(M.icons[i], ix, ty + (IH - 30) / 2, 30, f ? ACC_FG : WHITE_A(176));
 
     text_draw(M.labels[i], rtl ? ix - 20 : ix + 30 + 20, ty + (IH - text_line_height(27)) / 2, 27, 600, f ? ACC_FG : WHITE_A(217), 0, W - 90, al);
@@ -209,6 +228,23 @@ static void draw_menu(void) {
   gfx_scale_pop(); gfx_offset_pop(); gfx_opacity_pop();
 }
 static Screen menu = { NULL, NULL, key, tick, draw, NULL, NULL, NULL };
+/* the guide's picture of it: the card exactly as it draws it, over a title, with every option it can have in its own
+   order (Play or Resume, Add to / Remove from Library, Details, Mark as watched, Trailer, Watch something similar,
+   Reviews, Home Studio); sel the option lit (gliding between two), press 0..1 OK going down on it, a its opacity.
+   The menu itself is left as it was */
+void cwmenu_picture(const Item *it, float sel, float press, int inLib, float a) {
+  if (a <= 0.004f || !it) return; static __typeof__(M) keep; keep = M; int hn = hit_count(); double now = app_now();
+  memset(&M, 0, sizeof M); M.it = *it; M.open = 1; M.idx = (int)(sel + 0.5f);
+  snprintf(M.kind, sizeof M.kind, "%s", T(!strcmp(it->type, "series") ? "Series" : "Movie"));
+  add(A_PLAY, "play", T(it->cw ? "Resume" : "Play")); add(A_LIB, inLib ? "minus" : "plus", T(inLib ? "Remove from Library" : "Add to Library")); add(A_DETAILS, "info", T("Details"));
+  add(A_WATCHED, "eye", T("Mark as watched")); add(A_TRAILER, "trailer", T("Trailer")); add(A_SIMILAR, "similar", T(SB_TASTE_MORE ? "More like this" : "Watch something similar")); add(A_REVIEWS, "reviews", T("Reviews"));
+  if (home_edit_available()) add(A_EDITHOME, "pf_edit", T(home_rows_only() ? "Arrange rows" : "Home Studio"));
+  if (M.idx >= M.n) M.idx = M.n - 1; if (sel > M.n - 1) sel = (float)(M.n - 1);
+  M.titleLines = (float)text_wrap_count(it->name, CW - 2 * PX, 2, 38, 700, -0.5f); if (M.titleLines < 1) M.titleLines = 1; M.h = items_y() + M.n * (IH + 4) + 30;
+  tween_set(&M.op, a); tween_set(&M.grow, 1); M.openAt = now - 5;
+  qt_set(&M.pill.x, 0); qt_set(&M.pill.y, sel * (IH + 4)); qt_set(&M.pill.w, CW - 2 * PX); qt_set(&M.pill.h, IH); M.pill.shown = 1; tween_set(&M.pill.a, 1);
+  if (press > 0.001f) { M.pill.pressing = 1; M.pill.pt = 0.09f * (press < 1 ? press : 1); }
+  draw_menu(); hit_trim(hn); M = keep; }
 /* the same chip for an action taken elsewhere (the title page's Library button): added flies to the Library tab,
    removed comes down from it, from the focused element */
 void cwmenu_fx_lib(int added, const Item *it) { app_overlay_keep(&menu); fx_start(added ? 1 : 2, added ? "plus" : "minus", T(added ? "Added to Library" : "Removed from Library")); if (it) sb_poster_of(it, FX.poster, sizeof FX.poster); }
@@ -224,7 +260,9 @@ void cwmenu_show(const Item *it) {
   if (app_overlay != &menu) M.under = app_overlay; M.it = *it; M.open = 1; M.closing = 0; M.idx = 0; M.n = 0; app_overlay = &menu;
   snprintf(M.kind, sizeof M.kind, "%s", T(!strcmp(it->type, "series") ? "Series" : "Movie"));
   M.sub[0] = 0; const char *c = strrchr(it->videoId, ':');
-  if (c) { const char *p = c - 1; while (p > it->videoId && *p != ':') p--; if (*p == ':') { char s[8], e[8]; snprintf(s, sizeof s, "%d", atoi(p + 1)); snprintf(e, sizeof e, "%d", atoi(c + 1)); snprintf(M.sub, sizeof M.sub, "%s", T2("Season {s} · Episode {e}", "s", s, "e", e)); if (it->epName[0]) { size_t l = strlen(M.sub); snprintf(M.sub + l, sizeof M.sub - l, "  ·  %s", it->epName); } } }
+  int anime = (!strncmp(it->videoId, "kitsu:", 6) || !strncmp(it->videoId, "mal:", 4) || !strncmp(it->videoId, "anilist:", 8)) && c && c > strchr(it->videoId, ':'); /* (an anime id has no season: "Episode 7", never "Season 43806 · Episode 7". From taljeri's #122) */
+  if (c && anime) { int en = atoi(c + 1); if (en > 0) { char e[12]; snprintf(e, sizeof e, "%d", en); snprintf(M.sub, sizeof M.sub, "%s", T1("Episode {n}", "n", e)); if (it->epName[0]) { size_t l = strlen(M.sub); snprintf(M.sub + l, sizeof M.sub - l, "  ·  %s", it->epName); } } }
+  else if (c) { const char *p = c - 1; while (p > it->videoId && *p != ':') p--; if (*p == ':') { char s[8], e[8]; snprintf(s, sizeof s, "%d", atoi(p + 1)); snprintf(e, sizeof e, "%d", atoi(c + 1)); snprintf(M.sub, sizeof M.sub, "%s", T2("Season {s} · Episode {e}", "s", s, "e", e)); if (it->epName[0]) { size_t l = strlen(M.sub); snprintf(M.sub + l, sizeof M.sub - l, "  ·  %s", it->epName); } } }
   if (live_type(it->type)) { /* a channel: play it, pick its stream, keep it in Live now or not */
     snprintf(M.kind, sizeof M.kind, "%s", T("Live"));
     add(A_PLAY, "play", T("Play")); add(A_CHSTREAMS, "play", T("Streams"));
@@ -237,9 +275,11 @@ void cwmenu_show(const Item *it) {
   if (!it->ep) add(A_DETAILS, "info", T("Details"));
   int canMark = 1; /* (a film, an episode, or a whole show: every aired episode) */
   if (canMark) { int w = lib_is_marked_watched(it); add(A_WATCHED, w ? "eyeOff" : "eye", T(w ? "Mark as unwatched" : "Mark as watched")); }
+  if (SB_TASTE_MARKS && !it->ep && sb_is_imdb(it->id)) { add(A_MARK, "tm_love", ""); M.mk = 0; { int c = taste_mark(it->id); M.mk = c == TASTE_LIKE ? 1 : c == TASTE_NO ? 2 : 0; } } /* Love, Like, Not for me: one row */
   if (trailer_available(sb_meta_cached(it->type, it->id), it->id)) add(A_TRAILER, "trailer", T("Trailer"));
-  if (!it->ep) add(A_SIMILAR, "similar", T("Watch something similar"));
+  if (!it->ep) add(A_SIMILAR, "similar", T(SB_TASTE_MORE ? "More like this" : "Watch something similar"));
   if (!it->ep && sb_is_imdb(it->id)) add(A_REVIEWS, "reviews", T("Reviews"));
+  if (SCR == SCR_HOME && home_edit_available()) add(A_EDITHOME, "pf_edit", T(home_rows_only() ? "Arrange rows" : "Home Studio")); /* (rows only, as Android TV and Samsung have it: named for what it does) */ /* Home's rows and their size (screens/homeedit.c) */
   if (it->cw || it->airAt > 0) add(A_DISMISS, "close", T("Dismiss")); /* always the last: out of Continue Watching (until it is watched or marked again, or a newer episode is out) or Upcoming (until the next episode is another) */
   if (getenv("SB_SLOWLOG")) fprintf(stderr, "[menu] options in %u ms\n", SDL_GetTicks() - tm0);
 laid:

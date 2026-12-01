@@ -49,14 +49,15 @@ unsigned trakt_generation(void) { drain(); return gen; }
 const char *trakt_client_id(void) { drain(); return key[0] ? key : builtin; }
 /* Trakt's "too many requests" (429): a minute with no calls, the reviews show the other sources meanwhile */
 static time_t pausedTo;
-typedef struct { NetCb cb; void *ud; } Fwd;
+typedef struct { NetCb cb; void *ud; char path[96]; } Fwd; /* path: the call, for its line when it fails */
 static void on_answer(int st, const unsigned char *body, size_t len, void *ud) {
   Fwd f = *(Fwd *)ud; free(ud); if (st == 429) { pausedTo = time(NULL) + 60; fprintf(stderr, "[trakt] 429: no calls for a minute\n"); }
+  else if (st != 200 && st != -1) fprintf(stderr, "[trakt] %s: %s %d\n", f.path, st ? "HTTP" : "no answer", st); /* (the reviews' and lists' calls: a failure says which call and why) */
   f.cb(st, body, len, f.ud);
 }
 unsigned trakt_request(const char *path, NetCb cb, void *ud) {
   drain(); const char *k = key[0] ? key : builtin; if (!k[0] || time(NULL) < pausedTo) return 0; /* a user's own id first: their own request quota */
   char url[600], h[200]; snprintf(url, sizeof url, TRAKT_API "%s", path); headers(k, h, sizeof h);
-  Fwd *f = malloc(sizeof *f); if (!f) return 0; f->cb = cb; f->ud = ud;
+  Fwd *f = malloc(sizeof *f); if (!f) return 0; f->cb = cb; f->ud = ud; snprintf(f->path, sizeof f->path, "%.*s", (int)strcspn(path, "?"), path);
   unsigned id = net_get_hdr(url, h, on_answer, f); if (!id) free(f); return id;
 }

@@ -14,6 +14,7 @@
 
 enum { ALIGN_LEFT = 0, ALIGN_CENTER = 1, ALIGN_RIGHT = 2, ALIGN_START = 3, ALIGN_END = 4 }; /* START/END follow the UI direction */
 
+#define SB_LINE_FLAGS 16
 typedef struct {
   GLuint tex;        /* alpha texture of the whole line (0 while it is being made) */
   int w, h;          /* texture size in layout units (the line box: ascent + descent, more where ink reaches past it) */
@@ -22,6 +23,8 @@ typedef struct {
   float top;         /* how far the texture starts above the line box (ink above it, e.g. stacked accents; usually 0) */
   int ellipsis;      /* 1 when the text was cut to fit */
   float u0, v0, u1, v1; /* where the line sits in its texture */
+  int nflag;         /* flags in it (#114): a country's picture drawn over its place, which the texture leaves empty */
+  char flagCc[SB_LINE_FLAGS][3]; float flagX[SB_LINE_FLAGS], flagY[SB_LINE_FLAGS], flagS[SB_LINE_FLAGS]; /* x from the text's start, y from its baseline, the square's side (layout units) */
 } SbLine;
 
 #define TEXT_SUBFONTS 20
@@ -50,6 +53,7 @@ const SbLine *text_line(const char *utf8, int px, int weight, float tracking, fl
 int text_ink_check(const char *utf8, int px, int weight, int *above, int *below);
 
 /* Draws a single line at (x, y = top of the line box). Returns the drawn width. */
+void  text_flags_on(int on); /* 0: the lines drawn next leave their flags out (an outline or a shadow pass drawn under the line itself), 1 again after */
 float text_draw(const char *utf8, float x, float y, int px, int weight, uint32_t color, float tracking, float maxW, int align);
 float text_draw_hfade(const char *utf8, float x, float y, int px, int weight, uint32_t color, float tracking, float maxW, float x0, float room, int fl, int fr); /* left-aligned, fading into the room's ends (ui/strip.h) */
 

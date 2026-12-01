@@ -13,6 +13,7 @@ void lpk_want(const Item *it, float x, float y, float w, float h); /* every fram
 void lpk_tick(float dt);                    /* once a frame, from the app */
 void lpk_away(void);                        /* behind another app (#69): a channel previewing goes, its sound with it */
 void lpk_draw(const char *id, const char *logo, float x, float y, float w, float h, float r, float a, uint32_t top, uint32_t bot); /* the box (its colours from top to bottom), its channel's logo while it comes */
+void lpk_flush(void);                       /* the next lpk_draw is a part of a larger card (Unfold's unit, its art under it): the picture alone, nothing of its own */
 int  lpk_handoff(const char *id, char *src, size_t cap, float *rect); /* rect: x, y, w, h and the corner radius. OK on the channel previewing: its stream and box, for the player to take as it plays */
 int  lpk_can_return(const char *id);        /* the channel playing grew from the preview: it can shrink back into its box */
 int  lpk_take_back(const char *id);         /* and its playback is the preview's again, as it plays */

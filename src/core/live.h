@@ -58,4 +58,5 @@ void live_forget(const char *id);            /* out of the recent ones (and unpi
 int  live_band(ItemList *out);               /* Home's live row: All channels, the pinned, a few more; 0 with no live addon */
 int  live_pins(ItemList *out);               /* the pinned channels, newest pin first */
 int  live_recent(ItemList *out);             /* the channels played in the last 30 days, latest first */
+int  live_share_text(char *out, size_t cap); /* Share logs' live block: the catalogs and their channels, the hub and the preview, the last 5 tunes and how each went */
 #endif

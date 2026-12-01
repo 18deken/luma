@@ -5,6 +5,9 @@
    minute while it keeps moving (a film playing saves its place every few seconds). No switch in the app: the TV's own
    settings turn each row off and on (Settings, Device Preferences, Home screen). Signed out, the list is empty:
    nothing of the account stays on the TV's home screen. */
+#include "core/castlink.h"
+#include "core/profiles.h"
+#include "screens/whos.h"
 #include <jni.h>
 #include <stdio.h>
 #include <string.h>
@@ -33,7 +36,9 @@ static unsigned long hash_str(const char *s) { unsigned long h = 5381; while (*s
 
 static char *build(void) {
   cJSON *j = cJSON_CreateObject(), *arr = cJSON_AddArrayToObject(j, "items");
-  { ItemList l = { 0 }; int n = lib_cw_items(&l);
+  /* a locked profile in use: none of its titles on the system's home screen, where they would show without its code */
+  int locked = profiles_on() && profiles_locked(profiles_active());
+  if (!locked) { ItemList l = { 0 }; int n = lib_cw_items(&l);
     for (int i = 0; i < n && i < HR_MAX; i++) { const Item *it = &l.items[i]; if (!it->id[0]) continue;
       cJSON *o = cJSON_CreateObject(); char buf[600];
       cJSON_AddStringToObject(o, "id", it->id); cJSON_AddStringToObject(o, "type", it->type); cJSON_AddStringToObject(o, "name", it->name);
@@ -82,6 +87,7 @@ static void home_play_tick(void) {
   if (!pend.on) return; double now = app_now();
   if (now - pend.at > 60) { pend.on = 0; fprintf(stderr, "[home] the card's title not played: the app did not get past its start\n"); return; }
   if (SCR == SCR_LOGIN || !sb_signed_in() || now < 3 || now - pend.at < 0.3) return; /* (the start's own screens first) */
+  if (whos_is_open()) { pend.at = now; return; } /* (Who's watching first: the card plays as the person chosen, a locked one after its code; the wait is not counted) */
   pend.on = 0; if (app_overlay && app_overlay->key) app_overlay->key(K_BACK); app_overlay = NULL;
   Stream st;
   if (sb_resume_stream(pend.id, pend.vid, &st)) { fprintf(stderr, "[home] the card: the stream it was playing\n"); app_play(&st, pend.type, pend.id, pend.vid, 0); return; }
@@ -95,7 +101,11 @@ void atv_home_rows_tick(void) {
   static unsigned sentVer, lastVer; static int have; static double changedAt, sentAt, nextLook; static unsigned long sentHash;
   double now = app_now(); if (now < nextLook) return; nextLook = now + 1.0;
   if (now < 8) return; /* (the first list after the start's own work: the library is read by then) */
-  unsigned v = lib_version() * 2654435761u ^ tw_ver(); /* (the library, or Trakt's Continue Watching, moved) */
+  /* the rows follow the person the TV is using: held while nobody is chosen yet (Who's watching), during a switch, and
+     while a phone's play runs as the caster's profile (the TV's own person's titles stay; they are made again once the
+     TV is back on its own) */
+  if (profiles_on() && (whos_is_open() || profiles_switching() || castlink_as_caster())) return;
+  unsigned v = (lib_version() * 2654435761u ^ tw_ver()) ^ (unsigned)hash_str(profiles_active()) ^ (profiles_locked(profiles_active()) ? 0x9e3779b9u : 0); /* (the library, Trakt's Continue Watching, the person in use, or their lock moved) */
   if (v != lastVer) { lastVer = v; changedAt = now; }
   int due = !have; /* the first at once */
   if (!due && v != sentVer) due = now - changedAt >= 4 || now - sentAt >= 60; /* the library moved: once it settles, at most a minute apart while it keeps moving */

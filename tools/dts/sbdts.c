@@ -485,7 +485,20 @@ API const sbd_api *sbd_get(void) { return &API_; }
 
 #ifdef SBD_PREVIEW
 /* ---- seek previews: one keyframe in, one small RGB picture out (see sbdts.h) ---- */
-typedef struct { AVCodecContext *c; AVPacket *pk; AVFrame *f; } PrevDec;
+typedef struct { AVCodecContext *c; AVPacket *pk; AVFrame *f; int tmFor; float tm[1024]; unsigned char gam[4096]; } PrevDec; /* tm / gam: an HDR picture's tables (tmFor: the transfer they are for, 0 none yet) */
+#include <math.h>
+/* an HDR picture (PQ or HLG): each channel's code to light, then a Hable curve to [0, 1], 1000 nits its white (100
+   nits, SDR's white, at about 0.65 linear: 83 % on screen); built once per decoder and transfer. PQ: absolute light;
+   HLG: scene light through the 1000-nit display's 1.2 gamma */
+static float hable(float x) { const float A = .15f, B = .5f, C = .1f, D = .2f, E = .02f, F = .3f; return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F; }
+static void hdr_tables(PrevDec *d, int trc) {
+  if (d->tmFor == trc) return; const float k = 5.0f; float wh = hable(1000.0f / 100.0f * k);
+  for (int i = 0; i < 1024; i++) { double e = i / 1023.0, nits;
+    if (trc == AVCOL_TRC_SMPTE2084) { const double m1 = 0.1593017578125, m2 = 78.84375, c1 = 0.8359375, c2 = 18.8515625, c3 = 18.6875; double p = pow(e, 1 / m2), n = p - c1; if (n < 0) n = 0; nits = 10000 * pow(n / (c2 - c3 * p), 1 / m1); }
+    else { const double a = 0.17883277, b = 0.28466892, c = 0.55991073; double sc = e <= 0.5 ? e * e / 3 : (exp((e - c) / a) + b) / 12; nits = 1000 * pow(sc, 1.2); }
+    double x = nits / 100.0 * k; d->tm[i] = (float)(hable((float)x) / wh); if (d->tm[i] < 0) d->tm[i] = 0; if (d->tm[i] > 1) d->tm[i] = 1; }
+  for (int i = 0; i < 4096; i++) { double l = i / 4095.0, g = l <= 0.0031308 ? 12.92 * l : 1.055 * pow(l, 1 / 2.4) - 0.055; int v = (int)(g * 255 + 0.5); d->gam[i] = v < 0 ? 0 : v > 255 ? 255 : v; } /* (sRGB, as the pictures are shown) */
+  d->tmFor = trc; }
 static int prev_api(void) { return SBD_PREV_VERSION; }
 static void prev_close(void *h) { PrevDec *d = h; if (!d) return; avcodec_free_context(&d->c); av_packet_free(&d->pk); av_frame_free(&d->f); free(d); }
 static void *prev_open(const char *codecId, const unsigned char *extra, int extraLen) {
@@ -501,7 +514,10 @@ static void *prev_open(const char *codecId, const unsigned char *extra, int extr
   if (avcodec_open2(d->c, cd, NULL) < 0) { prev_close(d); return NULL; }
   return d;
 }
-/* the picture shrunk straight from its planes: each output pixel the mean of its box (integer sums), BT.709 limited range to RGB on the small picture only */
+/* the picture shrunk straight from its planes: each output pixel the mean of its box (integer sums), to RGB on the small
+   picture only, by the frame's own labels: BT.601 (BT470BG, SMPTE170M), BT.2020 or BT.709 (the rest, and no label), full
+   or limited range (limited unless it says full). An HDR picture (PQ or HLG) at its full bit depth, BT.2020, each
+   channel through the tables above, BT.2020 to BT.709 primaries, then sRGB; SDR as before (8 bits) */
 static int prev_frame(void *h, const unsigned char *data, int len, int w, int hh, unsigned char *rgb, int *srcW, int *srcH, float *dar, int *dark) {
   PrevDec *d = h; if (!d || !data || len <= 0 || w <= 0 || hh <= 0) return -1;
   if (av_new_packet(d->pk, len) < 0) return -1; memcpy(d->pk->data, data, len); d->pk->flags |= AV_PKT_FLAG_KEY;
@@ -510,7 +526,14 @@ static int prev_frame(void *h, const unsigned char *data, int len, int w, int hh
   int got = 0; while (!got) { r = avcodec_receive_frame(d->c, d->f); if (r < 0) break; got = 1; }
   if (!got) { avcodec_flush_buffers(d->c); return -1; }
   AVFrame *f = d->f; const AVPixFmtDescriptor *ds = av_pix_fmt_desc_get(f->format); int ok = ds && !(ds->flags & AV_PIX_FMT_FLAG_RGB) && ds->nb_components >= 3 && f->width > 0 && f->height > 0;
-  int deep = ok && ds->comp[0].depth > 8, sh = deep ? ds->comp[0].depth - 8 : 0, cw = ok ? ds->log2_chroma_w : 0, ch = ok ? ds->log2_chroma_h : 0;
+  int hdr = ok && (f->color_trc == AVCOL_TRC_SMPTE2084 || f->color_trc == AVCOL_TRC_ARIB_STD_B67), bits = ok ? ds->comp[0].depth : 8;
+  int deep = ok && ds->comp[0].depth > 8, sh = deep && !hdr ? ds->comp[0].depth - 8 : 0, cw = ok ? ds->log2_chroma_w : 0, ch = ok ? ds->log2_chroma_h : 0;
+  int full = f->color_range == AVCOL_RANGE_JPEG, sp = f->colorspace, mx = sp == AVCOL_SPC_BT470BG || sp == AVCOL_SPC_SMPTE170M ? 1 : sp == AVCOL_SPC_BT2020_NCL || sp == AVCOL_SPC_BT2020_CL ? 2 : 0;
+  /* R = kY*c + kRV*e, G = kY*c - kGU*d - kGV*e, B = kY*c + kBU*d (x256): limited and full, BT.709 / BT.601 / BT.2020 */
+  static const int K[2][3][5] = { { { 298, 459, 55, 136, 541 }, { 298, 409, 100, 208, 516 }, { 298, 430, 48, 167, 548 } }, { { 256, 403, 48, 120, 475 }, { 256, 359, 88, 183, 454 }, { 256, 377, 42, 146, 482 } } };
+  const int *k = K[full][mx]; int yo = full ? 0 : 16;
+  if (hdr) hdr_tables(d, f->color_trc);
+  float ys = full ? (float)((1 << bits) - 1) : (float)(219 << (bits - 8)), yb = full ? 0 : (float)(16 << (bits - 8)), cs = full ? (float)((1 << bits) - 1) : (float)(224 << (bits - 8)), cb = (float)(1 << (bits - 1));
   long long sumY = 0;
   if (ok) for (int oy = 0; oy < hh; oy++) { int y0 = (int)((long long)oy * f->height / hh), y1 = (int)((long long)(oy + 1) * f->height / hh); if (y1 <= y0) y1 = y0 + 1;
     for (int ox = 0; ox < w; ox++) { int x0 = (int)((long long)ox * f->width / w), x1 = (int)((long long)(ox + 1) * f->width / w); if (x1 <= x0) x1 = x0 + 1;
@@ -519,10 +542,18 @@ static int prev_frame(void *h, const unsigned char *data, int len, int w, int hh
         for (int x = x0; x < x1; x += 2) { sy += deep ? (((const uint16_t *)ry)[x] >> sh) : ry[x]; ny++; } }
       for (int y = y0 >> ch; y < ((y1 + (1 << ch) - 1) >> ch); y += 2) { const unsigned char *ru = f->data[1] + (long)y * f->linesize[1], *rv = f->data[2] + (long)y * f->linesize[2];
         for (int x = x0 >> cw; x < ((x1 + (1 << cw) - 1) >> cw); x += 2) { su += deep ? (((const uint16_t *)ru)[x] >> sh) : ru[x]; sv += deep ? (((const uint16_t *)rv)[x] >> sh) : rv[x]; nc++; } }
-      int Y = ny ? (int)(sy / ny) : 16, U = nc ? (int)(su / nc) : 128, V = nc ? (int)(sv / nc) : 128; sumY += Y;
-      int c = Y - 16, dd = U - 128, e = V - 128; /* BT.709 limited range, fixed point (x256) */
-      int R = (298 * c + 459 * e + 128) >> 8, G = (298 * c - 55 * dd - 136 * e + 128) >> 8, B = (298 * c + 541 * dd + 128) >> 8;
-      unsigned char *o = rgb + ((long)oy * w + ox) * 3; o[0] = R < 0 ? 0 : R > 255 ? 255 : R; o[1] = G < 0 ? 0 : G > 255 ? 255 : G; o[2] = B < 0 ? 0 : B > 255 ? 255 : B; } }
+      unsigned char *o = rgb + ((long)oy * w + ox) * 3;
+      if (hdr) { /* full depth: BT.2020 matrix, each channel to light and tone-mapped, to BT.709 primaries, sRGB */
+        float Yf = ny ? (float)sy / ny : yb, Uf = nc ? (float)su / nc : cb, Vf = nc ? (float)sv / nc : cb, yn = (Yf - yb) / ys, pb = (Uf - cb) / cs, pr = (Vf - cb) / cs;
+        float rp = yn + 1.4746f * pr, gp = yn - 0.16455f * pb - 0.57135f * pr, bp = yn + 1.8814f * pb; float in[3] = { rp, gp, bp }, l[3];
+        for (int q = 0; q < 3; q++) { float v = in[q] < 0 ? 0 : in[q] > 1 ? 1 : in[q]; l[q] = d->tm[(int)(v * 1023 + 0.5f)]; }
+        float r7 = 1.6605f * l[0] - 0.5876f * l[1] - 0.0728f * l[2], g7 = -0.1246f * l[0] + 1.1329f * l[1] - 0.0083f * l[2], b7 = -0.0182f * l[0] - 0.1006f * l[1] + 1.1187f * l[2], c7[3] = { r7, g7, b7 };
+        for (int q = 0; q < 3; q++) { float v = c7[q] < 0 ? 0 : c7[q] > 1 ? 1 : c7[q]; o[q] = d->gam[(int)(v * 4095 + 0.5f)]; }
+        sumY += (o[0] * 54 + o[1] * 183 + o[2] * 19) >> 8; continue; }
+      int Y = ny ? (int)(sy / ny) : yo, U = nc ? (int)(su / nc) : 128, V = nc ? (int)(sv / nc) : 128; sumY += Y;
+      int c = Y - yo, dd = U - 128, e = V - 128; /* by the frame's labels, fixed point (x256): BT.709 limited with none, as before */
+      int R = (k[0] * c + k[1] * e + 128) >> 8, G = (k[0] * c - k[2] * dd - k[3] * e + 128) >> 8, B = (k[0] * c + k[4] * dd + 128) >> 8;
+      o[0] = R < 0 ? 0 : R > 255 ? 255 : R; o[1] = G < 0 ? 0 : G > 255 ? 255 : G; o[2] = B < 0 ? 0 : B > 255 ? 255 : B; } }
   if (srcW) *srcW = f->width; if (srcH) *srcH = f->height;
   if (dar) { AVRational sar = f->sample_aspect_ratio; *dar = f->height ? (float)f->width / f->height * (sar.num > 0 && sar.den > 0 ? (float)sar.num / sar.den : 1.0f) : 0; }
   if (dark) *dark = ok && sumY / ((long long)w * hh) < 24;
@@ -531,4 +562,58 @@ static int prev_frame(void *h, const unsigned char *data, int len, int w, int hh
 }
 static const sbd_prev_api PREV_ = { prev_api, prev_open, prev_frame, prev_close };
 API const sbd_prev_api *sbd_prev_get(void) { return &PREV_; }
+#endif
+
+#ifdef SBD_SUBS
+/* ---- picture subtitles: one Matroska block in, the picture it leaves on screen out (see sbdts.h) ----
+   PGS (pgssub), VobSub (dvdsub) and DVB (dvbsub), each paletted rectangle turned into straight-alpha RGBA. Bounded:
+   SBD_SUB_MAXR rectangles, SBD_SUB_MAXBYTES of RGBA, a canvas no larger than 4096 x 4096; anything else is a bad packet */
+typedef struct { AVCodecContext *c; AVPacket *pk; enum AVCodecID id; const AVCodec *cd; unsigned char *ex; int exl; } SubDec;
+static int sub_api(void) { return SBD_SUB_VERSION; }
+static void sub_close(void *h) { SubDec *d = h; if (!d) return; avcodec_free_context(&d->c); av_packet_free(&d->pk); free(d->ex); free(d); }
+static int sub_ctx(SubDec *d) { /* a fresh decoder: nothing of an earlier packet in it (pgssub and dvbsub keep their objects through a flush) */
+  avcodec_free_context(&d->c); d->c = avcodec_alloc_context3(d->cd); if (!d->c) return -1;
+  if (d->ex) { d->c->extradata = av_mallocz(d->exl + AV_INPUT_BUFFER_PADDING_SIZE); if (!d->c->extradata) return -1; memcpy(d->c->extradata, d->ex, d->exl); d->c->extradata_size = d->exl; }
+  d->c->pkt_timebase = (AVRational){ 1, 1000 }; d->c->max_pixels = 4096 * 4096;
+  return avcodec_open2(d->c, d->cd, NULL) < 0 ? -1 : 0; }
+static void *sub_open(const char *codecId, const unsigned char *extra, int extraLen) {
+  enum AVCodecID id = !strcmp(codecId, "S_HDMV/PGS") ? AV_CODEC_ID_HDMV_PGS_SUBTITLE : !strcmp(codecId, "S_VOBSUB") ? AV_CODEC_ID_DVD_SUBTITLE : !strcmp(codecId, "S_DVBSUB") ? AV_CODEC_ID_DVB_SUBTITLE : AV_CODEC_ID_NONE;
+  const AVCodec *cd = id != AV_CODEC_ID_NONE ? avcodec_find_decoder(id) : NULL; if (!cd) return NULL;
+  av_log_set_level(getenv("SB_DTS_AVLOG") ? AV_LOG_WARNING : AV_LOG_FATAL); /* (a bad packet is said once by the app, not line by line here) */
+  SubDec *d = calloc(1, sizeof *d); if (!d) return NULL; d->id = id; d->cd = cd; d->pk = av_packet_alloc(); if (!d->pk) { sub_close(d); return NULL; }
+  if (extra && extraLen > 0 && extraLen < (1 << 20)) { d->ex = malloc(extraLen); if (!d->ex) { sub_close(d); return NULL; } memcpy(d->ex, extra, extraLen); d->exl = extraLen; }
+  if (sub_ctx(d)) { sub_close(d); return NULL; }
+  return d; }
+static void sub_free_frame(sbd_sub_frame *f) { if (!f) return; for (int i = 0; i < f->n; i++) { free(f->r[i].rgba); f->r[i].rgba = NULL; } f->n = 0; }
+static void sub_flush(void *h) { SubDec *d = h; if (d) sub_ctx(d); }
+static int sub_decode(void *h, const unsigned char *data, int len, sbd_sub_frame *out) {
+  SubDec *d = h; memset(out, 0, sizeof *out); if (!d || !d->c || !data || len <= 0 || len > (16 << 20)) return -1;
+  if (d->id == AV_CODEC_ID_DVB_SUBTITLE && len > 2 && data[0] == 0x20 && data[1] == 0x00) { data += 2; len -= 2; } /* (the PES data identifier and stream id, where a muxer kept them) */
+  uint8_t *b = av_malloc((size_t)len + AV_INPUT_BUFFER_PADDING_SIZE); if (!b) return -1; memcpy(b, data, len); memset(b + len, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+  av_packet_unref(d->pk); d->pk->data = b; d->pk->size = len; d->pk->pts = d->pk->dts = 0;
+  AVSubtitle sub; memset(&sub, 0, sizeof sub); int got = 0, r = avcodec_decode_subtitle2(d->c, &sub, &got, d->pk);
+  d->pk->data = NULL; d->pk->size = 0; av_free(b);
+  if (r < 0) { if (got) avsubtitle_free(&sub); return -1; }
+  if (!got) return 0;
+  int cw = d->c->width, ch = d->c->height; long bytes = 0; int bad = 0;
+  for (unsigned i = 0; i < sub.num_rects; i++) { const AVSubtitleRect *s = sub.rects[i]; if (!s || s->type != SUBTITLE_BITMAP || s->w <= 0 || s->h <= 0 || !s->data[0] || !s->data[1]) continue;
+    if (s->w > 4096 || s->h > 4096 || s->x < 0 || s->y < 0) { bad = 1; break; }
+    if (out->n >= SBD_SUB_MAXR) { out->dropped++; continue; }
+    long need = (long)s->w * s->h * 4; if (bytes + need > SBD_SUB_MAXBYTES) { bad = 1; break; }
+    unsigned char *px = malloc((size_t)need); if (!px) { bad = 1; break; } bytes += need;
+    const uint32_t *pal = (const uint32_t *)s->data[1]; int nc = s->nb_colors > 0 && s->nb_colors <= 256 ? s->nb_colors : 256;
+    for (int y = 0; y < s->h; y++) { const uint8_t *src = s->data[0] + (size_t)y * s->linesize[0]; unsigned char *dst = px + (size_t)y * s->w * 4;
+      for (int x = 0; x < s->w; x++) { unsigned ci = src[x]; uint32_t c = ci < (unsigned)nc ? pal[ci] : 0; dst[0] = (c >> 16) & 255; dst[1] = (c >> 8) & 255; dst[2] = c & 255; dst[3] = c >> 24; dst += 4; } }
+    sbd_sub_rect *o = &out->r[out->n++]; o->x = s->x; o->y = s->y; o->w = s->w; o->h = s->h; o->rgba = px;
+    if (s->x + s->w > cw) cw = s->x + s->w; if (s->y + s->h > ch) ch = s->y + s->h; } /* (a canvas the codec never said: at least as large as what is on it) */
+  if (!bad && (cw > 4096 || ch > 4096)) bad = 1;
+  if (bad) { sub_free_frame(out); avsubtitle_free(&sub); return -1; }
+  if (cw <= 0 || ch <= 0) { cw = 720; ch = d->id == AV_CODEC_ID_HDMV_PGS_SUBTITLE ? 1080 : 576; if (d->id == AV_CODEC_ID_HDMV_PGS_SUBTITLE) cw = 1920; } /* (none said, nothing on it: a clear) */
+  if (d->id == AV_CODEC_ID_DVD_SUBTITLE && !d->c->width && ch <= 480) ch = 480, cw = cw < 720 ? 720 : cw; else if (d->id == AV_CODEC_ID_DVD_SUBTITLE && !d->c->width) { if (ch < 576) ch = 576; if (cw < 720) cw = 720; } /* (a VobSub without its size: NTSC or PAL by what it holds) */
+  out->cw = cw; out->ch = ch;
+  out->start = sub.start_display_time / 1000.0;
+  out->end = sub.end_display_time > sub.start_display_time && sub.end_display_time < 300000 ? sub.end_display_time / 1000.0 : -1; /* (PGS says none: until the next set; DVB its time-out; VobSub its stop) */
+  avsubtitle_free(&sub); return 1; }
+static const sbd_sub_api SUB_ = { sub_api, sub_open, sub_decode, sub_free_frame, sub_flush, sub_close };
+API const sbd_sub_api *sbd_sub_get(void) { return &SUB_; }
 #endif

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+void profiles_person_file(const char *base, char *out, size_t cap) { snprintf(out, cap, "%s", base); } /* (main in use: its files keep their names) */
 #include <unistd.h>
 #include <time.h>
 

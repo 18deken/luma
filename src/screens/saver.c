@@ -40,6 +40,7 @@ static struct {
 
 /* elsewhere than Home (a page, the guide, the sign-in): no screensaver, the screen only dims; a key brings it back */
 static int dimOn; static Tween dimA;
+static double onAt; /* (when it came: how long it ran, for the log) */
 int saver_on(void) { return SS.on || dimOn; }
 int saver_covers(void) { return SS.on && SS.fade.v >= 0.999f; }
 
@@ -115,11 +116,16 @@ static void start(void) {
   SS.shN = 0; SS.mir = SS.imir = rand() % 4 != 0; SS.pairGone = 0; SS.swapAt = SS.cswapAt = 0; SS.shiftAt = app_now() + 40; tween_set(&SS.pairInfoA, 1); /* mostly bottom right */
   SS.cpos = -1; SS.cpos = clock_pick(SS.imir); tween_set(&SS.clockA, 0); tween_to(&SS.clockA, 1, 1.2f, EASE_IN_OUT);
   nudge_rand(&SS.clockDx, &SS.clockDy); nudge_rand(&SS.infoDx, &SS.infoDy);
-  scene_load(); fprintf(stderr, "[screensaver] on (%d titles, %dp)\n", SS.n, th);
+  scene_load(); onAt = app_now(); fprintf(stderr, "[screensaver] on (%d titles, %dp) after %.0f s idle%s\n", SS.n, th, app_idle(), player_open() ? ", over a paused film" : "");
 }
-void saver_stop(void) {
-  if (dimOn) { dimOn = 0; tween_to(&dimA, 0, 0.35f, EASE_CSS_EASE); }
-  if (!SS.on) return; SS.on = 0; SS.loading = 0; tween_to(&SS.fade, 0, 1.1f, EASE_CSS_EASE); tween_set(&SS.infoA, 0); SS.freeAt = app_now() + 1.2;
+void saver_stop(void) { saver_stop_for("asked"); }
+void saver_preview(void) { if (!SS.on) start(); } /* the Appearance studio's Preview now: the real one, now (any key ends it) */
+/* it ends, and the log says why (a key, the phone, a film playing again...), after how long, over what: what a
+   screen saver bug report needs */
+void saver_stop_for(const char *why) {
+  if (dimOn) { dimOn = 0; tween_to(&dimA, 0, 0.35f, EASE_CSS_EASE); fprintf(stderr, "[screensaver] the dim lifted: %s\n", why ? why : "?"); }
+  if (!SS.on) return; fprintf(stderr, "[screensaver] off after %.0f s: %s (%s%s)\n", onAt > 0 ? app_now() - onAt : 0, why ? why : "?", player_open() ? "over the player, the film " : "no film", player_open() ? (player_paused() ? "paused" : "playing") : "");
+  SS.on = 0; SS.loading = 0; tween_to(&SS.fade, 0, 1.1f, EASE_CSS_EASE); tween_set(&SS.infoA, 0); SS.freeAt = app_now() + 1.2;
 }
 /* every 40 s the clock fades and comes back in another corner; every other time the title fades and comes back on the
    other side (bottom right most of the time, now and then bottom left) */
@@ -142,7 +148,7 @@ void saver_tick(float dt) {
     if (m <= 0 || (player_open() && !player_paused()) || app_idle() < m * 60 || dimOn) return;
     if (!app_splash_done || SCR == SCR_LOGIN) { dimOn = 1; tween_to(&dimA, 1, 1.6f, EASE_CSS_EASE); fprintf(stderr, "[screensaver] dimmed\n"); return; } /* everywhere but the sign-in (and over a paused film) */
     start(); return; }
-  if (player_open() && !player_paused()) { saver_stop(); return; } /* (a film playing again ends it) */
+  if (player_open() && !player_paused()) { saver_stop_for("a film plays again"); return; } /* (a film playing again ends it) */
   for (int i = 0; i < 2; i++) tween_tick(&SS.L[i].a, dt);
   tween_tick(&SS.infoA, dt); tween_tick(&SS.infoY, dt); tween_tick(&SS.pairInfoA, dt); tween_tick(&SS.clockA, dt); timer_tick(&SS.hhNew, dt); timer_tick(&SS.mmNew, dt);
   if (now - SS.clockAt >= 15) { SS.clockAt = now; clock_update(); }

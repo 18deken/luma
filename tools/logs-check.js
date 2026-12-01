@@ -16,21 +16,39 @@ var BIN = process.argv[2] || 'build/logs-test', fails = 0;
 function scrub(t) {
   return String(t || '').slice(0, 2000)
     .replace(/(https?:\/\/[^\s"'<>?#]+)[?#][^\s"'<>]*/g, '$1?…') // query strings carry keys / tokens
-    .replace(/[A-Za-z0-9_\-]{24,}/g, '…') // any long key-like run (debrid keys, addon configs, tokens, hashes)
+    .replace(/[A-Za-z0-9_\-]{24,}/g, function (m) { return /\d/.test(m) ? '…' : m; }) // any long key-like run with a digit (debrid keys, addon configs, tokens, hashes); a long name of letters alone stays
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>')
     .replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ');
 }
-function lsScrub(t) {
-  return String(t)
+function lsScrub(t) { // line by line; a crash record's own lines ("[crash] ...") keep their addresses: only the path rules pass over them
+  return String(t).split('\n').map(function (l) { return /^\[crash\] /.test(l) ? lsPaths(l) : lsLine(lsPaths(l)); }).join('\n');
+}
+function lsPaths(l) {
+  return l.replace(/(\/volumes\/)[^\/\\ "'\n]+/gi, '$1[disk]') // a disk's name (the app's own /Users, /home and temp folders: C only, tools/logs-test)
+    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '[path]') // a Windows path
+    .replace(/\\\\[^\\\s"'<>]+\\[^\\\s"'<>]+/g, '\\\\[host]\\[share]'); // a network share
+}
+function v6c(r, sep) { // a run of hex digits and separators: a MAC address, an IPv6 address, or as it was
+  var g = r.split(sep); if (g.length === 6 && g.every(function (x) { return x.length === 2; })) return '[mac]';
+  if (sep === ':' && g.length - 1 >= 2 && g.filter(function (x) { return x.length; }).length >= 2 && /\d/.test(r) && g.every(function (x) { return x.length <= 4; }) && (r.indexOf('::') >= 0 || g.length === 8)) return '[ip]';
+  return r;
+}
+function lsLine(l) {
+  return l
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s\/@"'<>]*@/gi, '$1[cred]@') // credentials in a link of any kind
     .replace(/(authKey|auth_key|apikey|api_key|token|access_token|refresh_token|password|passwd|secret|bearer)(["'\s:=]+)([^\s"'&,;<>]{4,})/gi, '$1$2[redacted]')
+    .replace(/\b(key|sid|session|cookie|pin|code|user)(["']?\s*[:=]\s*["']?)([^\s"'&,;<>]{3,})/gi, '$1$2[redacted]')
     .replace(/https?:\/\/[^\s"'<>]+/g, function (u) { // a link keeps its host and plain path: query, fragment, credentials and token-like parts go
       var m = /^(https?:\/\/)(?:[^@\/]*@)?([^\/?#]+)([^?#]*)/.exec(u); if (!m) return '[link]';
       var p = m[3].split('/').map(function (seg) { return (seg.length >= 20 || /[=|%]|^[A-Za-z0-9+_-]{16,}$/.test(seg)) ? '[…]' : seg; }).join('/');
       return m[1] + m[2] + p; })
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[ip]')
+    .replace(/[0-9A-Fa-f:]{2,}/g, function (r) { return v6c(r, ':'); })
+    .replace(/[0-9A-Fa-f-]{2,}/g, function (r) { return v6c(r, '-'); })
     .replace(/\b[0-9a-fA-F]{40}\b/g, function (h) { return h.slice(0, 8) + '…'; })
-    .replace(/\b(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{24,}={0,2}/g, '[redacted]'); // token-like runs (letters and digits)
+    .replace(/\b(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{24,}={0,2}/g, '[redacted]') // token-like runs (letters and digits)
+    .replace(/\b(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{16,23}\b/g, '[redacted]'); // shorter keys in free text
 }
 function run(args) { return cp.execFileSync(BIN, args, { encoding: 'utf8' }).trim(); }
 function ok(name, good, extra) { if (!good) fails++; console.log((good ? 'ok   ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); }
@@ -59,7 +77,11 @@ var lines = [
   'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload ACCESS_TOKEN : zzzz9999 api_key=:ab apikey==:abcd',
   'run of 24 aaaaaaaaaaaaaaaaaaaaaaaa and 23 bbbbbbbbbbbbbbbbbbbbbbb a1+b2-c3_d4e5f6g7h8i9j0k1l2== x-' + 'Z9'.repeat(15),
   'ctl\u0001chars\u001fhere\ttab\rcr  é…😀 https://ü.example/😀😀😀😀😀😀😀😀😀😀/x',
-  'mail a@b@c.com x@y.z1 e.mail@sub.dom.ain.toolong123 foo@bar.c0m t@t.co.'
+  'mail a@b@c.com x@y.z1 e.mail@sub.dom.ain.toolong123 foo@bar.c0m t@t.co.',
+  'v6 fe80::1ff:fe23:4567:890a 2001:db8::1 17:43:57.886Z mac aa:bb:cc:dd:ee:ff AA-BB-CC-DD-EE-FF 2026-11-21 std::string',
+  'smb://user:pass@nas/films ftp://me@host rtsp://a:b@cam session=abcd1234 cookie: xyz9 pin=1234 user="bob" monkey=1 keyboard=abc',
+  'D:\\Films\\Dune 2021.mkv \\\\NAS\\Movies\\x /Volumes/MyDisk/film.mkv key 16 a1b2c3d4e5f6a7b8 23 a1b2c3d4e5f6a7b8c9d0e1f_x',
+  '[crash] map 7f12ab34cd00-7f12ab35cd00 r-xp 00000000 00:00 0 /media/developer/apps/usr/palm/applications/x/stremioorigin'
 ];
 var ALPHA = ['a', 'Z', '0', '9', '1', '.', ':', '/', '?', '#', '=', '&', '@', '-', '_', '+', '%', '|', ' ', '"', "'", '<', ';', ',', '\t', ' ', '…', '😀', 'é', 'https://', 'http://', 'token', 'Bearer', 'secret', 'abcdef0123456789', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '192.168.', '255.', '.com', 'x@', '\u0002'];
 for (i = 0; i < 4000; i++) { var s = '', n = 1 + Math.floor(Math.random() * 40); for (var j = 0; j < n; j++) s += ALPHA[Math.floor(Math.random() * ALPHA.length)]; lines.push(s); }

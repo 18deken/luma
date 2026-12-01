@@ -290,20 +290,20 @@ void update_pill_draw(float setX) {
   float a = U.pa.v; if (a <= 0.001f || (U.kind == 0 && !U.has)) return;
   const char *lb = pill_lb(), *ver = pill_badge(); int rtl = app_rtl(), f = U.pf;
   float tw = text_width(lb, 23, 600, 0.1f), vw = ver_w();
-  float W = pill_w(), h = 76, y = 12, dx = -36 * (1 - ease_apply(EASE_ROW, U.slide.v)) * (rtl ? -1 : 1);
+  float W = pill_w(), h = 68, y = 16, /* (the bar's pills' height) */ dx = -36 * (1 - ease_apply(EASE_ROW, U.slide.v)) * (rtl ? -1 : 1);
   float x0 = (rtl ? setX + 76 - W : setX) + dx;
   if (U.pill && a > 0.5f) hit_act(rtl ? x0 : setX + 76, y, W - 76, h, pill_click, 0, 0); /* beside the icon: the icon keeps its own clicks */
   /* frosted glass, like the sheets: the page behind baked once where the capsule settles, then a light tint over it */
   if (U.glassFor != U.shown) { U.glassFor = U.shown; float xf = rtl ? setX + 76 - W : setX; sglass_bake(&U.glass, xf, y, W, h); }
   gfx_opacity_push(a);
-  gfx_shadow(x0, y + 14, W, h, 38, 34, BLACK_A(87));
-  gfx_opacity_push(0.78f); sglass_draw(&U.glass, x0, y, W, h, 38); gfx_opacity_pop(); /* glass, the page a little seen through it */
+  gfx_shadow(x0, y + 14, W, h, 34, 34, BLACK_A(87));
+  gfx_opacity_push(0.78f); sglass_draw(&U.glass, x0, y, W, h, 34); gfx_opacity_pop(); /* glass, the page a little seen through it */
   double now = app_now(); float go = U.goAt > 0 && now - U.goAt < 0.5 ? 1 - (float)((now - U.goAt) / 0.5) : 0; /* OK: it lights up as it takes you there */
-  if (f) { gfx_rrect(x0, y, W, h, 38, acc_a(0.5f)); gfx_rrect_v(x0, y, W, h, 38, WHITE_A(51), WHITE_A(15)); }
-  else gfx_rrect_v(x0, y, W, h, 38, WHITE_A(34), WHITE_A(6)); /* a sheen from above */
-  if (go > 0) gfx_rrect(x0, y, W, h, 38, acc_a(0.75f * go));
-  { float ph = (float)fmod(now - U.shownAt, 3.2) / 1.1f; if (ph < 1) gfx_glare(x0, y, W, h, 38, -0.2f + 1.4f * ph * ph * (3 - 2 * ph), WHITE_A(46)); } /* every few seconds a soft light crosses it: there is something to open */
-  gfx_ring(x0, y, W, h, 38, 1.5f, go > 0 ? col_alpha(ACC2, 0.4f + 0.6f * go) : WHITE_A(44));
+  if (f) { gfx_rrect(x0, y, W, h, 34, acc_a(0.5f)); gfx_rrect_v(x0, y, W, h, 34, WHITE_A(51), WHITE_A(15)); }
+  else gfx_rrect_v(x0, y, W, h, 34, WHITE_A(34), WHITE_A(6)); /* a sheen from above */
+  if (go > 0) gfx_rrect(x0, y, W, h, 34, acc_a(0.75f * go));
+  { float ph = (float)fmod(now - U.shownAt, 3.2) / 1.1f; if (ph < 1) gfx_glare(x0, y, W, h, 34, -0.2f + 1.4f * ph * ph * (3 - 2 * ph), WHITE_A(46)); } /* every few seconds a soft light crosses it: there is something to open */
+  gfx_ring(x0, y, W, h, 34, 1.5f, go > 0 ? col_alpha(ACC2, 0.4f + 0.6f * go) : WHITE_A(44));
   float tx = rtl ? x0 + W - 92 : x0 + 92, kx = rtl ? x0 + 26 : x0 + W - 26 - KEY_W, ky = 50 - KEY_H / 2;
   text_draw(lb, tx, 50 - text_line_height(23) / 2.0f, 23, 600, f ? WHITE_A(255) : WHITE_A(230), 0.1f, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
   if (vw > 0) text_draw(ver, rtl ? tx - tw - 12 : tx + tw + 12, 50 - text_line_height(21) / 2.0f, 21, 600, f ? WHITE_A(220) : WHITE_A(170), 0.2f, 0, rtl ? ALIGN_RIGHT : ALIGN_LEFT);

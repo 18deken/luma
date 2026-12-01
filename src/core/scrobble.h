@@ -31,6 +31,7 @@ void scrobble_link_cancel(void);
 typedef struct { char user[96], name[96], joined[16]; int vip, movies, episodes, haveUser, haveStats; long minutes; } TraktProfile;
 const TraktProfile *scrobble_profile(void);
 void scrobble_profile_ask(void);
+void scrobble_reload(void);            /* the person in use changed (profiles): their own link from their own file */
 void scrobble_unlink(void);            /* disconnect: the access is revoked on Trakt and the tokens deleted */
 /* a GET of the account's own data at API path ("/sync/history/movies?limit=100"), with the token: 0 when not connected */
 int  scrobble_get(const char *path, NetCb cb, void *ud);

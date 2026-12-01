@@ -56,6 +56,9 @@ final class HomeRows {
     private static final ScheduledExecutorService ex = Executors.newSingleThreadScheduledExecutor();
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("homerows", Context.MODE_PRIVATE); }
+    /* the app's process about to end (MainActivity.onDestroy): what is queued for the rows (the last list the app sent)
+       done first, at most ms */
+    static void drain(long ms) { try { ex.submit(() -> { }).get(ms, TimeUnit.MILLISECONDS); } catch (Throwable t) { } }
 
     /* from the app (MainActivity.homeRows): kept for a restart, then put on the rows away from the app's thread */
     static void update(Context c, final String json) {

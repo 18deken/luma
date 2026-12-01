@@ -7,7 +7,8 @@
 void   pace_init(void);
 void   pace_wait(double workMs);      /* after the swap: sleeps until the next frame is due */
 void   pace_set_hz(int hz);              /* the rate the screen takes frames at, as measured (48 on a webOS 4 TV) */
-double pace_period(void);             /* the current step, ms */
+double pace_period(void);
+double pace_target_fps(void);           /* the display's rate (the fastest step): what "smooth" means on this TV */             /* the current step, ms */
 void   pace_report(char *out, int cap);  /* the numbers since the last report, then starts again */
 /* per-screen numbers for a stress run: frames are counted against the tag set before them */
 void   pace_tag(int tag);                 /* 0..31 */

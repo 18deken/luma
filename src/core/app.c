@@ -1,14 +1,17 @@
 #include "core/app.h"
 #include "core/away.h"
 #include "core/traktwatch.h"
+#include "core/taste.h"
 #include "core/scrobble.h"
 #include "core/live.h"
+#include "screens/homeedit.h"
 #include "screens/livehub.h"
 #include "platform/plat.h"
 #include "core/bgtrailer.h"
 #include "core/best.h"
 #include "core/keys.h"
 #include "core/store.h"
+#include "core/json.h"
 #include "core/i18n.h"
 #include "ui/shared.h"
 #include "ui/orbs.h"
@@ -17,6 +20,9 @@
 #include "screens/revpanel.h"
 #include "ui/glass.h"
 #include "screens/welcome.h"
+#include "screens/whos.h"
+#include "ui/face.h"
+#include "core/profiles.h"
 #include "ui/gfx.h"
 #include "ui/text.h"
 #include "ui/img.h"
@@ -32,6 +38,7 @@
 #include "screens/livepeek.h"
 #include "screens/btrailer.h"
 #include "screens/board.h"
+#include "screens/search.h"
 #include "screens/login.h"
 #include "screens/splash.h"
 #include "core/castlink.h"
@@ -50,10 +57,22 @@ static int ov_idx(Screen *s) { for (int k = 0; k < nseenOv; k++) if (seenOv[k] =
 void app_overlay_keep(Screen *s) { for (int k = 0; k < nseenOv; k++) if (seenOv[k] == s) return; if (nseenOv < 8) seenOv[nseenOv++] = s; } /* drawn and ticked from now on, shown or not */
 int app_splash_done;
 int app_launch_cast; /* the app was opened by a phone to play something (launch params "cast":1, Android TV ?cast=1) */
+char app_dev_play[1024], app_dev_title[160]; /* development builds only (not made by tools/release.sh): launch params "devPlay" (an http(s) address) and "devTitle", played as SB_PLAY is, through the TV's own launcher so it is on screen */
 static int appUp; /* the app is set up (a launch's parameters then act at once) */
 /* the parameters the app was launched or relaunched with, as JSON (webOS: its first argument; Android TV: the link's,
    {"cast":1}): "cast":1 or true = a phone opened it to play something, so no background trailer before its play */
+static char launchLink[400]; /* #129: a title named at launch ("contentTarget": "stremio:///detail/<type>/<id>[/<videoId>]"), opened once Home is there */
+#include "sbkeys.h"
+#ifndef SB_RELEASE
+#define SB_RELEASE 0
+#endif
+/* a launch's own parameters: webOS hands {"event":"launch",...,"parameters":{...}}; elsewhere (the Mac, a test) they are the object itself */
+static const cJSON *launch_obj(const cJSON *j) { const cJSON *p = cJSON_GetObjectItem(j, "parameters"); return cJSON_IsObject(p) ? p : j; }
 void app_launch_params(const char *json) {
+  if (!SB_RELEASE && json && strstr(json, "devPlay")) { cJSON *j = cJSON_Parse(json); const cJSON *o = launch_obj(j); const char *u = js_str(o, "devPlay", ""), *t = js_str(o, "devTitle", ""); /* (a release build, tools/release.sh: never) */
+    if ((!strncmp(u, "http://", 7) || !strncmp(u, "https://", 8)) && strlen(u) < sizeof app_dev_play) { snprintf(app_dev_title, sizeof app_dev_title, "%s", t); snprintf(app_dev_play, sizeof app_dev_play, "%s", u); fprintf(stderr, "[life] development: opened to play a stream\n"); } cJSON_Delete(j); }
+  if (json && strstr(json, "contentTarget")) { cJSON *j = cJSON_Parse(json); const char *t = js_str(launch_obj(j), "contentTarget", ""); /* (webOS: inside "parameters"; #129 read only the top) */ /* (read as JSON: "\/" and the like as they are meant) */
+    if (!strncmp(t, "stremio:///detail/", 18) && strlen(t) < sizeof launchLink) { snprintf(launchLink, sizeof launchLink, "%s", t); fprintf(stderr, "[life] opened with a title to open (%s)\n", launchLink + 18); } cJSON_Delete(j); }
   const char *c = json ? strstr(json, "\"cast\"") : NULL; int on = 0;
   if (c) { c += 6; while (*c == ' ' || *c == ':') c++; on = (*c == '1' && !(c[1] >= '0' && c[1] <= '9')) || (!strncmp(c, "true", 4) && !((c[4] | 32) >= 'a' && (c[4] | 32) <= 'z')); } /* (exactly 1 or true: nothing else counts) */
   if (!on) return; fprintf(stderr, "[life] opened by a phone to play\n");
@@ -89,7 +108,7 @@ float app_dt(void) { return DT; }
 double app_now(void) { return NOW; }
 unsigned app_frame(void) { return FRAME; }
 float app_idle(void) { return (float)(NOW - lastIn); }
-void app_activity(void) { lastIn = NOW; } /* activity that is not a key (a phone's command): the screen saver waits from here */
+void app_activity(void) { lastIn = NOW; if (saver_on()) saver_stop_for("woken by the phone"); } /* activity that is not a key (a phone connecting, its command): the screensaver goes, and waits from here */
 /* the screen's rate measured again at the next quiet moment (a video started or stopped, All channels opened) */
 static int paceAgain; void app_pace_again(void) { paceAgain = 1; } int app_pace_again_asked(void) { int r = paceAgain; paceAgain = 0; return r; }
 static int rtlHeld; /* a picture drawn left to right and mirrored as a whole (the guide's) */
@@ -154,7 +173,8 @@ static const uint32_t ACCENTS[18][4] = {
 #define ACC_DEFAULT ACCENTS[0]
 const uint32_t *settings_accent_rgb(int i) { return ACCENTS[i < 0 ? 0 : i > 17 ? 17 : i]; }
 static const uint32_t TINT_GREY[4] = { 0x9aa6bd, 0xc1c9d8, 0xe1e5ee, 0x5d6880 };
-static uint32_t accFrom[5], accTo[5]; static Timer1 accFade; static int accSet;
+static uint32_t accFrom[5], accTo[5]; static Timer1 accFade; static int accSet; static float accDur = 0.75f;
+void accent_fade_time(float s) { accDur = s > 0 ? s : 0.75f; } /* (the Appearance studio: a swatch's colour in 0.24 s) */
 static float lum_of(uint32_t c) {
   float v[3] = { ((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f };
   for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.03928f ? v[i] / 12.92f : powf((v[i] + 0.055f) / 1.055f, 2.4f);
@@ -164,7 +184,7 @@ static uint32_t fg_on(uint32_t a, uint32_t b) { float L = (lum_of(a) + lum_of(b)
 static void set_accent(const uint32_t c[4]) {
   uint32_t to[5] = { 0xff000000u | c[0], 0xff000000u | c[1], 0xff000000u | c[2], 0xff000000u | c[3], fg_on(c[0], c[1]) };
   if (accSet && to[0] == accTo[0]) return;
-  if (accSet) { for (int i = 0; i < 5; i++) accFrom[i] = col_mix(accFrom[i], accTo[i], accFade.on ? timer_x(&accFade) : 1); timer_start(&accFade, 0.75f); } /* a new colour fades in, never snaps */
+  if (accSet) { for (int i = 0; i < 5; i++) accFrom[i] = col_mix(accFrom[i], accTo[i], accFade.on ? timer_x(&accFade) : 1); timer_start(&accFade, accDur); } /* a new colour fades in, never snaps */
   else for (int i = 0; i < 5; i++) accFrom[i] = to[i];
   memcpy(accTo, to, sizeof to); accSet = 1;
 }
@@ -212,8 +232,10 @@ static void tint_settle(TintJob *j) {
   char id[SB_ID]; snprintf(id, sizeof id, "%s", j->id); j->id[0] = 0;
   if (scopeId[0] && !strcmp(scopeId, id)) accent_scope(scopeId, scopePoster, scopeLogo); /* the page waiting for it */
 }
-void accent_tint_fetch(const char *id, const char *poster, const char *logo) {
-  if (!accent_dynamic() || !id || !*id || !poster || !*poster) return;
+static void tint_fetch_any(const char *id, const char *poster, const char *logo);
+void accent_tint_fetch(const char *id, const char *poster, const char *logo) { if (accent_dynamic()) tint_fetch_any(id, poster, logo); }
+static void tint_fetch_any(const char *id, const char *poster, const char *logo) { /* (whatever the accent: Home's own colours, the studio's preview of both dynamic modes) */
+  if (!id || !*id || !poster || !*poster) return;
   if (cJSON_GetObjectItem(tint_mem(), id)) return;
   for (int i = 0; i < 8; i++) if (!strcmp(tintJobs[i].id, id)) { if (logo && *logo && !tintJobs[i].logo[0]) snprintf(tintJobs[i].logo, sizeof tintJobs[i].logo, "%s", logo); return; }
   int slot = -1; for (int i = 0; i < 8; i++) if (!tintJobs[i].id[0]) { slot = i; break; }
@@ -233,6 +255,15 @@ static void tint_tick(void) {
 }
 /* a title's own accent (Settings' preview of the dynamic modes): 1 with it in out, 0 while it is worked out */
 int accent_tint_of(const char *id, const char *poster, const char *logo, uint32_t out[4]) { if (tint_for(id, out)) return 1; accent_tint_fetch(id, poster, logo); return 0; }
+/* both of a title's colours, as the accent derives them (accent_of): from its artwork (cover) and from its logo (what "From
+   the logo" gives: the logo's own when it says something, else the artwork's; *ownLogo 1 when it is the logo's own).
+   1 ready; 0 while they are worked out (asked for, whatever the accent setting) */
+int accent_tints(const char *id, const char *poster, const char *logo, uint32_t cover[4], uint32_t lg[4], int *ownLogo) {
+  cJSON *m = id && *id ? cJSON_GetObjectItem(tint_mem(), id) : NULL, *a = m ? cJSON_GetObjectItem(m, "cover") : NULL, *l = m ? cJSON_GetObjectItem(m, "logo") : NULL;
+  if (!a || cJSON_GetArraySize(a) < 4) { tint_fetch_any(id, poster, logo); return 0; }
+  int own = l && cJSON_GetArraySize(l) >= 4; if (ownLogo) *ownLogo = own;
+  for (int i = 0; i < 4; i++) { if (cover) cover[i] = (uint32_t)cJSON_GetArrayItem(a, i)->valuedouble; if (lg) lg[i] = (uint32_t)cJSON_GetArrayItem(own ? l : a, i)->valuedouble; }
+  return 1; }
 static int tint_busy(const char *id) { for (int i = 0; i < 8; i++) if (!strcmp(tintJobs[i].id, id)) return 1; return 0; }
 void accent_apply(void) { if (accent_dynamic()) accent_scope(scopeId[0] ? scopeId : NULL, scopePoster, scopeLogo); else set_accent(fixed_accent()); }
 /* Dynamic accents ("From the logo", "From the artwork") belong to ONE title: they show on that title's
@@ -278,7 +309,7 @@ static void toast_draw(void) {
   int keyG = !strcmp(toastKey, "\001back"), liveG = !strcmp(toastKey, "\002live"); /* the remote's Back key, drawn; a red LIVE chip */
   if (toastKey[0]) keyW = keyG ? 38 + 14 - 6 : liveG ? 26 + text_width(T("LIVE"), 20, 800, 1.2f) + 14 - 6 : 24 + text_width(toastKey, 21, 600, 0) + 14 - 6;
   float w = 56 + kindW + keyW + tw, h = 72, x = SB_W / 2 - w / 2, y = SB_H - 64 - h + 36 * (1 - a);
-  { extern int welcome_is_open(void), supportcard_covers(void); if (welcome_is_open() || supportcard_covers()) y -= 92; } /* (with the guide or the support card up, fading in too: above their footer of hints, never on it) */
+  { extern int welcome_is_open(void), supportcard_covers(void), crashcard_covers(void); if (welcome_is_open() || supportcard_covers() || crashcard_covers()) y -= 92; } /* (with the guide or the support card up, fading in too: above their footer of hints, never on it) */
   gfx_opacity_push(a);
   gfx_shadow(x, y + 16, w, h, 18, 40, BLACK_A(115));
   gfx_rrect(x, y, w, h, 18, RGB(0x1f, 0x1c, 0x28)); gfx_ring(x, y, w, h, 18, 1, WHITE_A(15));
@@ -306,7 +337,9 @@ static double exitAt = -10;
 void exit_ask(void) { if (NOW - exitAt < 2.5) { app_quit(); return; } exitAt = NOW; toast(T("Press again to exit"), 2500, "\001back"); }
 
 /* ---- the clock ---- */
-static char clockTxt[16], clockOld[16]; static Timer1 clockAnim; static double clockAt;
+static char clockTxt[16], clockOld[16]; static Timer1 clockAnim; static double clockAt, clockFlashAt = -10; static int clockQuick;
+void app_clock_refresh(void) { clockAt = 0; clockQuick = 1; } /* its format changed: the time again now, crossfaded in 0.12 s */
+void app_clock_flash(void) { clockFlashAt = NOW; } /* the bar's clock pill brightens once (0.4 s): the Appearance studio's Clock */
 int app_clock_12(void) { return !strcmp(store_get("clockFormat", "24"), "12"); }
 void app_fmt_hm(int h, int m, char *out, size_t cap) {
   if (app_clock_12()) snprintf(out, cap, "%d:%02d %s", h % 12 ? h % 12 : 12, m, h < 12 ? "AM" : "PM"); else snprintf(out, cap, "%02d:%02d", h, m); }
@@ -314,30 +347,69 @@ static void clock_tick(void) {
   timer_tick(&clockAnim, DT);
   if (NOW - clockAt < 1) return; clockAt = NOW;
   time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); char s[16]; app_fmt_hm(tm.tm_hour, tm.tm_min, s, sizeof s);
-  if (strcmp(s, clockTxt)) { int first = !clockTxt[0]; snprintf(clockOld, sizeof clockOld, "%s", clockTxt); snprintf(clockTxt, sizeof clockTxt, "%s", s); if (!first) timer_start(&clockAnim, 0.6f); }
+  if (strcmp(s, clockTxt)) { int first = !clockTxt[0]; snprintf(clockOld, sizeof clockOld, "%s", clockTxt); snprintf(clockTxt, sizeof clockTxt, "%s", s); if (!first) timer_start(&clockAnim, clockQuick ? 0.12f : 0.6f); } clockQuick = 0;
 }
 /* a new minute: only the digits that changed crossfade, drifting a few px (the rest of the time stays still); the
    time sits from a fixed left edge so nothing beside the changing digits moves */
 static int clockLiquid; /* the bar's own clock: its glass bends the backdrop (the player's and the guide's: the glass alone) */
 static void lg_glass(float x, float y, float w, float h, float r, uint32_t tint, float k);
-static int lgSeed; /* the next piece's own timing (0 capsule, 1-2 the circles, 3 the clock), then 0 again */
+static int lgSeed; /* the next piece's own timing (0 capsule, 1-2 the circles, 3 the clock, 4-5 the studio's rail and card), then 0 again */
 static float lgPushX, lgPushY, lgBase[4]; /* the next piece is taking up an edge push (its units; its rest shape), then none again */
 static float lg_drift_at(float ph);
+/* the face of the one watching sits in the clock's glass (the top bar's clock only, with profiles): its slot */
+static float edKick, edKickDir; /* Edit Home: a change just made to the Home shown (a size, a layout, a row moved, hidden or shown, a reset): the capsule's light answers it, 1 then fading (0.9 s), its way: -1 back, +1 on */
+void app_edit_kick(float dir, float amt) { if (amt > edKick) edKick = amt; edKickDir = dir < 0 ? -1 : 1; }
+#define CLOCK_FACE 56.0f
+#define CLOCK_PX 36      /* the time's size */
+#define CLOCK_PH 68.0f  /* the clock's pill (and its twin, Settings + Search): its height */
+#define CLOCK_PAD 18.0f /* the time to the pill's end, and the face to the time (the time centred between them) */
+#define CLOCK_IN 6.0f   /* the face to the pill's end */
+#define CLOCK_R (40.0f + CLOCK_PAD) /* the time's far end from the screen's edge: its pill ends 40 from it, as the Settings + Search pill does */
+static int clockFaceAsk; /* the next clock drawn takes the face too (the player's time pill) */
+void app_clock_face_next(void) { clockFaceAsk = 1; }
+static int clock_face_on(void) { return (clockLiquid || clockFaceAsk) && profiles_on() && SCR != SCR_LOGIN; }
+static float clockW(void) { return text_width(app_clock_12() ? "00:00 PM" : "00:00", CLOCK_PX, 600, -0.6f); }
+static float clockNameW; /* the name's room as the glass opens (focused) */
+void app_clock_face_slot(float *cx, float *cy, float *d) { float W0 = text_width("00:00", CLOCK_PX, 600, -0.6f), right = app_rtl() ? CLOCK_R + W0 : SB_W - CLOCK_R, W = clockW(), ph = CLOCK_PH, py = 50 - ph / 2;
+  *d = CLOCK_FACE; *cy = py + ph / 2; *cx = app_rtl() ? right + CLOCK_PAD + clockNameW + CLOCK_FACE / 2 : right - W - CLOCK_PAD - clockNameW - CLOCK_FACE / 2; } /* (as app_clock_draw puts it) */
+static void face_focus(int i, int b);
+static void face_act(int i, int b);
+static void lg_squish(float *x, float *y, float *w, float *h, float nx, float ny);
 void app_clock_draw(float right, float y, float alpha) {
-  static float W; static int w12 = -1; if (W <= 0 || w12 != app_clock_12()) { w12 = app_clock_12(); W = text_width(w12 ? "00:00 PM" : "00:00", 38, 600, -0.6f); } /* (the pill as wide as the format's longest time) */ float x0 = right - W; if (alpha < 1) gfx_opacity_push(alpha);
-  { float ph = 76, pw = W + 52, px = x0 - 26, py = y + text_line_height(38) / 2 - ph / 2; /* a glass pill behind it, the bar's circles' sister */
-    if (clockLiquid) { lgSeed = 3; lg_glass(px, py, pw, ph, ph / 2, ACC, 0.85f); } else { lglass_light(lg_drift_at(113.0f)); lglass_shell(px, py, pw, ph, ph / 2, RGBA(14, 14, 22, 120), 0.85f); } lglass_light(0); }
-  { static float cw = -1, cwTo = -1; float tw = text_width(clockTxt, 38, 600, -0.6f); if (cw < 0) cw = tw; cwTo = tw; cw += (cwTo - cw) * fminf(1, DT * 8); x0 += (W - cw) / 2; } /* the time centred in its pill (gliding when its width changes) */
+  static float W; static int w12 = -1; if (W <= 0 || w12 != app_clock_12()) { w12 = app_clock_12(); W = text_width(w12 ? "00:00 PM" : "00:00", CLOCK_PX, 600, -0.6f); } /* (the pill as wide as the format's longest time) */ float x0 = right - W; if (alpha < 1) gfx_opacity_push(alpha);
+  int wf = clock_face_on(), bar = clockLiquid; clockFaceAsk = 0; static Tween ff; tween_to(&ff, wf && bar && topNav.active && topNav.idx == NAV_FACE ? 1 : 0, 0.22f, EASE_CSS_EASE); if (wf && bar) tween_tick(&ff, DT); /* (the player's pill: the face, never focused) */
+  /* focused, the whole glass lights as Settings' and Search's do and opens for the name between the face and the time */
+  char nm[64] = ""; float nmW = 0; if (wf) { const Profile *ap = profiles_get(profiles_active()); if (ap) profiles_short(ap->name, nm, sizeof nm); nmW = nm[0] ? text_width(nm, 28, 700, 0) + 14 : 0; }
+  float ease = ease_apply(EASE_CSS_EASE, bar ? ff.v : 0); float nameW = wf ? nmW * ease : 0; if (bar) clockNameW = nameW;
+  int nd = wf && bar && topNav.active && topNav.idx == NAV_FACE; float fpx = 0, fpw = 0, fpy = 0, fph = 0;
+  { float ext = wf ? CLOCK_FACE + CLOCK_IN + nameW : 0, ph = CLOCK_PH, pw = W + 2 * CLOCK_PAD + ext, px = x0 - CLOCK_PAD - (app_rtl() ? 0 : ext), py = clockLiquid ? 50 - ph / 2 : y + text_line_height(CLOCK_PX) / 2 - ph / 2; /* (the bar's: on the bar's own line, as the left pill and the tabs are) */ /* a glass pill behind it, the bar's circles' sister (with profiles, the face in it too) */
+    if (nd) lg_squish(&px, &py, &pw, &ph, nudge_x(&topNav.nudge), nudge_y(&topNav.nudge));
+    if (clockLiquid) { lgSeed = 3; lg_glass(px, py, pw, ph, ph / 2, ACC, 0.85f + 0.3f * ff.v); float fl = (float)(NOW - clockFlashAt) / 0.4f; if (fl >= 0 && fl < 1) { float a = 1 - fl; a *= a; gfx_rrect(px, py, pw, ph, ph / 2, WHITE_A((int)(70 * a))); gfx_ring(px, py, pw, ph, ph / 2, 2, WHITE_A((int)(200 * a))); } } /* (the studio's Clock: lit once, white) */ else { lglass_light(lg_drift_at(113.0f)); lglass_shell(px, py, pw, ph, ph / 2, RGBA(14, 14, 22, 120), 0.85f); } lglass_light(0);
+    if (wf && ff.v > 0.004f) { gfx_opacity_push(ff.v); gfx_rrect_v(px, py, pw, ph, ph / 2, col_alpha(ACC2 | 0xff000000u, 0.42f), col_alpha(ACC | 0xff000000u, 0.30f));
+      /* a hint of the face's own colour over it, strongest beside the face and fading toward the time: the face and
+         its glass read as one */
+      { const Profile *ap = profiles_get(profiles_active()); if (ap) { uint32_t g = face_glow(ap->seed, ap->pal) | 0xff000000u, c0 = col_alpha(g, 0.48f), c1 = col_alpha(g, 0.10f);
+          gfx_rrect_h(px, py, pw, ph, ph / 2, app_rtl() ? c1 : c0, app_rtl() ? c0 : c1); } }
+      gfx_opacity_pop(); } /* (the accent, as a focused corner) */
+    fpx = px; fpw = pw; fpy = py; fph = ph; }
+  if (wf && bar) { float lx = app_rtl() ? x0 + W + CLOCK_PAD / 2 : x0 - CLOCK_PAD / 2; gfx_rrect(lx - 0.75f, fpy + fph / 2 - 14, 1.5f, 28, 0.75f, WHITE_A(56)); } /* the hairline between the one watching and the time, as in the Settings + Search pill: it stays by the time while the glass opens for the name */
+  if (nd) gfx_offset_push(nudge_x(&topNav.nudge), nudge_y(&topNav.nudge)); /* (all of it gives with the push, the face too) */
+  { static float cw = -1, cwTo = -1; float tw = text_width(clockTxt, CLOCK_PX, 600, -0.6f); if (cw < 0) cw = tw; cwTo = tw; cw += (cwTo - cw) * fminf(1, DT * 8); x0 += (W - cw) / 2; } /* the time centred in its pill (gliding when its width changes) */
   float k = clockAnim.on ? ease_apply(EASE_IN_OUT, timer_x(&clockAnim)) : 1;
   size_t n = 0; if (k < 1) while (clockTxt[n] && clockTxt[n] == clockOld[n]) n++; else n = strlen(clockTxt);
-  char pre[8]; snprintf(pre, sizeof pre, "%.*s", (int)n, clockTxt); float pw = n ? text_width(pre, 38, 600, -0.6f) : 0;
-  if (n) text_draw(pre, x0, y, 38, 600, WHITE_A(230), -0.6f, 0, ALIGN_LEFT);
+  char pre[16]; snprintf(pre, sizeof pre, "%.*s", (int)n, clockTxt); /* (16: "11:46 AM" is 8 characters and a NUL) */ float pw = n ? text_width(pre, CLOCK_PX, 600, -0.6f) : 0;
+  if (n) text_draw(pre, x0, y, CLOCK_PX, 600, WHITE_A(230), -0.6f, 0, ALIGN_LEFT);
   if (k < 1) {
-    gfx_opacity_push(1 - k); text_draw(clockOld + n, x0 + pw, y - 5 * k, 38, 600, WHITE_A(230), -0.6f, 0, ALIGN_LEFT); gfx_opacity_pop();
-    gfx_opacity_push(k); text_draw(clockTxt + n, x0 + pw, y + 5 * (1 - k), 38, 600, WHITE_A(230), -0.6f, 0, ALIGN_LEFT); gfx_opacity_pop(); }
+    gfx_opacity_push(1 - k); text_draw(clockOld + n, x0 + pw, y - 5 * k, CLOCK_PX, 600, WHITE_A(230), -0.6f, 0, ALIGN_LEFT); gfx_opacity_pop();
+    gfx_opacity_push(k); text_draw(clockTxt + n, x0 + pw, y + 5 * (1 - k), CLOCK_PX, 600, WHITE_A(230), -0.6f, 0, ALIGN_LEFT); gfx_opacity_pop(); }
+  if (wf) { float fd = CLOCK_FACE, fy = fpy + fph / 2, fx = app_rtl() ? fpx + fpw - CLOCK_IN - fd / 2 : fpx + CLOCK_IN + fd / 2; whos_bar_face(fx, fy, fd, 0); /* (where the glass drawn puts it: the bar's or the player's) */
+    if (nameW > 1) { float a = clampf((nameW / (nmW > 1 ? nmW : 1) - 0.4f) / 0.6f, 0, 1); gfx_opacity_push(a); text_draw(nm, app_rtl() ? fx - fd / 2 - 10 : fx + fd / 2 + 10, fy - text_line_height(28) / 2.0f, 28, 700, WHITE_A(255), 0, 0, app_rtl() ? ALIGN_RIGHT : ALIGN_LEFT); gfx_opacity_pop(); } /* (the name, as the glass opens) */
+    if (bar && alpha > 0.5f && revpanel_page_k() < 0.3f) hit_add_nav(fpx, fy - fph / 2, fpw, fph, face_focus, face_act, NAV_FACE, 0); } /* (the whole glass is the button) */
+  if (nd) gfx_offset_pop();
   if (alpha < 1) gfx_opacity_pop();
 }
-static void clock_draw(void) { float W = text_width("00:00", 38, 600, -0.6f); clockLiquid = 1; app_clock_draw(app_rtl() ? 48 + W : SB_W - 48, 50 - 22, 1); clockLiquid = 0; }
+static void clock_draw(void) { float W = text_width("00:00", CLOCK_PX, 600, -0.6f); clockLiquid = 1; const SbLine *L = text_line("00:00", CLOCK_PX, 600, -0.6f, 0); float ty = L && L->tex ? 50 - (L->baseline - L->top) + 0.36f * CLOCK_PX : 50 - text_line_height(CLOCK_PX) / 2.0f; /* the digits' ink centred on the bar's line (baseline less half their height), not the line box */
+  app_clock_draw(app_rtl() ? CLOCK_R + W : SB_W - CLOCK_R, ty, 1); clockLiquid = 0; }
 
 /* ---- the top bar: centred tabs, the corner icons, one pill that glides to the focused tab ---- */
 TopNav topNav = { .idx = NAV_HOME };
@@ -347,18 +419,23 @@ static int chipCur(int i) {
   return t == SCR || (t == SCR_HOME && (SCR == SCR_DETAIL || SCR == SCR_SIM));
 }
 static int chipFocused(int i) { return topNav.active && topNav.idx == i && !update_pill_focused(); } /* the update notice holds the highlight */
+/* the Settings + Search pill: the clock's pill's height and glass, a disc each */
+static float corner_pill_w(void) { float w = clockW() + 2 * CLOCK_PAD + (profiles_on() ? CLOCK_FACE + CLOCK_IN : 0); return w < 158 ? 158 : w; } /* the clock's pill's size at rest */
+static float corner_pill_x(void) { return app_rtl() ? topNav.chipX[NAV_SEARCH] : topNav.chipX[NAV_SET]; }
 static void topnav_layout(void) {
   float w[3], tot = 0;
   for (int i = 0; i < 3; i++) { int f = chipFocused(NAV_DISC + i) || chipCur(NAV_DISC + i); w[i] = text_width(chipLabel(NAV_DISC + i), 32, f ? 700 : 400, 0) + 80; tot += w[i] + 18; }
   float x = SB_W / 2 - (tot - 18) / 2;
   for (int i = 0; i < 3; i++) { int ci = app_rtl() ? NAV_DISC + 2 - i : NAV_DISC + i; topNav.chipX[ci] = x; topNav.chipW[ci] = w[ci - NAV_DISC]; x += w[ci - NAV_DISC] + 18; }
-  topNav.chipX[NAV_SET] = app_rtl() ? SB_W - 40 - 76 : 40; topNav.chipW[NAV_SET] = 76;
-  topNav.chipX[NAV_SEARCH] = app_rtl() ? SB_W - 128 - 76 : 128; topNav.chipW[NAV_SEARCH] = 76;
+  { float pw = corner_pill_w(), px = app_rtl() ? SB_W - 40 - pw : 40; /* Settings and Search: one pill, the profile + clock pill's size and glass */
+    topNav.chipX[NAV_SET] = app_rtl() ? px + pw / 2 : px; topNav.chipW[NAV_SET] = pw / 2; /* a half each: a small tab bar of two, its focus a drop gliding between them as the tabs' does */
+    topNav.chipX[NAV_SEARCH] = app_rtl() ? px : px + pw / 2; topNav.chipW[NAV_SEARCH] = pw / 2; }
+  { float cx, cy, d; whos_bar_target(&cx, &cy, &d); topNav.chipX[NAV_FACE] = cx - d / 2; topNav.chipW[NAV_FACE] = d; } /* (drawn only with profiles) */
   topNav.laidOut = 1;
 }
 static void topnav_paint(void) {
   topnav_layout();
-  int fc = topNav.active && topNav.idx >= NAV_DISC ? topNav.idx : -1;
+  int fc = topNav.active && topNav.idx >= NAV_DISC && topNav.idx <= NAV_LIB ? topNav.idx : -1;
   if (fc >= 0) {
     float x = topNav.chipX[fc], w = topNav.chipW[fc];
     if (topNav.pillShown < 0.5f && !topNav.pill.on) { tween_set(&topNav.px, x); tween_set(&topNav.pw, w); } /* appears in place */
@@ -380,6 +457,7 @@ void topnav_switch(int i) {
   topNav.idx = i; nback = 0; topNav.active = 1;
   app_go(chipScr(i), NULL, 1); topNav.active = 1; topnav_paint();
 }
+void topnav_release(void) { topNav.active = 0; topnav_paint(); } /* the focus out of the bar, its pill and lit corners fading as usual (Edit Home opening over it) */
 static void topnav_flush(int drop) { if (topNav.want < 0) return; int w = topNav.want; topNav.want = -1; if (drop) return; topNav.idx = -1; topnav_switch(w); }
 static void topnav_enter_content(void) {
   topNav.active = 0; Scr t = chipScr(topNav.idx);
@@ -395,11 +473,20 @@ static void topnav_nudge(void) { nudge_start(&topNav.nudge, K_UP); }
 static int topnav_key(int k) {
   if (update_pill_key(k, topNav.idx == NAV_SET)) { topnav_paint(); return 1; }
   topnav_paint();
+  /* the face (with profiles): in the clock's glass, after Library; OK opens the other faces, Down goes into the page */
+  if (topNav.idx == NAV_FACE) {
+    if (!profiles_on()) topNav.idx = NAV_LIB;
+    else if (k == K_OK) { whos_strip_open(); return 1; }
+    else if (k == K_DOWN) { Scr cur = (SCR == SCR_DETAIL || SCR == SCR_SIM) ? SCR_HOME : SCR; topNav.idx = NAV_HOME; for (int j = 2; j < 5; j++) if (chipScr(j) == cur) topNav.idx = j; topnav_enter_content(); return 1; }
+    else if (k == K_UP || k == K_RIGHT) { nudge_start(&topNav.nudge, k); return 1; } /* (the end of the bar) */
+    /* K_LEFT: on as from past Library (idx 5 - 1 = Library) */
+  } else if (profiles_on() && topNav.idx == NAV_LIB && k == K_RIGHT) { topnav_flush(1); topNav.idx = NAV_FACE; topnav_paint(); return 1; }
   if (k == K_LEFT || k == K_RIGHT) {
     int i = topNav.idx + (k == K_RIGHT ? 1 : -1); if (i < 0) i = 0; if (i > 4) i = 4;
     if (i == topNav.idx) { nudge_start(&topNav.nudge, k); return 1; } /* the end of the bar */
     Scr t = chipScr(i);
     if ((t == SCR_SEARCH || t == SCR_SET) && SCR != t) { topnav_flush(1); topNav.idx = i; topnav_paint(); return 1; }
+    { Scr cur = (SCR == SCR_DETAIL || SCR == SCR_SIM) ? SCR_HOME : SCR; if (t == cur && SCR != SCR_DETAIL && SCR != SCR_SIM) { topnav_flush(1); topNav.idx = i; topnav_paint(); return 1; } } /* the page already shown (back from the clock's glass, or from a tab passed through): the highlight only, the page never made again */
     topNav.idx = i; topnav_paint(); topNav.want = i; topNav.swAt = NOW + 0.15;
   } else if (k == K_DOWN || k == K_OK) {
     topnav_flush(0); Scr tg = chipScr(topNav.idx);
@@ -414,15 +501,8 @@ static int topnav_key(int k) {
 void topnav_tick(float dt) {
   if (topNav.want >= 0 && NOW >= topNav.swAt) topnav_flush(0);
   tween_tick(&topNav.px, dt); tween_tick(&topNav.pw, dt); tween_tick(&topNav.pill, dt); for (int i = 0; i < 2; i++) { tween_tick(&topNav.cornerF[i], dt); tween_tick(&topNav.cornerS[i], dt); tween_tick(&topNav.dotK[i], dt); } tween_tick(&topNav.setRot, dt);
-  nudge_tick(&topNav.nudge, dt);
+  nudge_tick(&topNav.nudge, dt); if (edKick > 0) { edKick -= dt / 0.9f; if (edKick < 0) edKick = 0; }
   if (!topNav.laidOut) topnav_paint();
-}
-/* Search steps aside for a notice out of the Settings icon; when a long one would push it onto the tabs it fades away */
-static float search_fade(float sh) {
-  if (sh == 0) return 1; float sx = topNav.chipX[NAV_SEARCH] + sh, room;
-  if (!app_rtl()) { float l = SB_W; for (int j = NAV_DISC; j <= NAV_LIB; j++) if (topNav.chipX[j] < l) l = topNav.chipX[j]; room = l - 16 - (sx + 76); }
-  else { float r = 0; for (int j = NAV_DISC; j <= NAV_LIB; j++) if (topNav.chipX[j] + topNav.chipW[j] > r) r = topNav.chipX[j] + topNav.chipW[j]; room = sx - 16 - r; }
-  return room >= 0 ? 1 : clampf(1 + room / 40, 0, 1);
 }
 /* liquid glass, drawn (no blur read back: the bar sits over moving backdrops and trailers): a tinted see-through
    body, a sheen from the top, the rim lit at the top-left and bottom-right as by a light at 135 degrees, and a soft
@@ -433,22 +513,25 @@ static void lg_tick(void);
 /* the light on the glass: a slow wander of its own (a few percent along the top, never still) */
 static float lg_drift_at(float ph) { float t = (float)NOW + ph; return 0.018f * sinf(t * 0.157f) + 0.012f * sinf(t * 0.263f + 1.3f) + 0.008f * sinf(t * 0.411f + 4.1f); } /* (three slow waves that never line up: a few percent, 15 to 40 s; ph sets each piece of glass apart) */
 static float lgSpotLean; /* the next piece's spot leaning along (the capsule's towards the focused tab), then none again */
+static float lgAlive; /* the next piece alive, 0..1 (Edit Home's capsule): its spot of light travels faster and wider and bends the picture harder, the edge's lens deeper; nothing drawn outside the glass, no ring, no glow */
 static void lg_glass(float x, float y, float w, float h, float r, uint32_t tint, float k) {
   if (k <= 0.004f) { lgSpotLean = 0; lgSeed = 0; lgPushX = lgPushY = 0; return; }
   float pxs = lgPushX, pys = lgPushY, pk = fminf(1, sqrtf(pxs * pxs + pys * pys) / 12); lgPushX = lgPushY = 0; /* how hard it is being pushed, 0..1 */
-  int small = w < 300; /* (the circles and the clock: a softer touch than the capsule) */
-  int sd = lgSeed < 0 ? 0 : lgSeed > 3 ? 3 : lgSeed; float spotK = 0, su = 0.5f, sv = 0.32f;
-  { float n = (float)lgSeed, t = (float)NOW * (1 + 0.13f * n) + 17.0f * n, p = 2.39f * n; /* each piece its own pace and phase */
-    su = 0.5f + 0.4f * (0.55f * sinf(t * 0.27f + p) + 0.3f * sinf(t * 0.43f + 2.0f + 1.7f * p) + 0.15f * sinf(t * 0.71f + 4.4f + 2.3f * p)) + lgSpotLean; sv = 0.32f + 0.1f * sinf(t * 0.33f + 1.0f + p);
-    spotK = (small ? 0.6f : 1.0f) * (1 + 0.7f * pk); lglass_light(su - 0.12f); lgSpotLean = 0; lgSeed = 0; } /* every piece of the bar's glass with its own wandering spot, on its own timing, its glint riding with it */
+  /* every piece the same glass as the tabs' capsule (the Settings + Search pill, the clock's, the studio's rail and card):
+     its refraction, spot, lens, rim, tint and motion; only each one's own wander (lgSeed: its pace and phase) differs */
+  int sd = lgSeed < 0 ? 0 : lgSeed > 5 ? 5 : lgSeed; float spotK = 0, su = 0.5f, sv = 0.32f;
+  float alive = lgAlive; lgAlive = 0; static float aliveT; float kk = edKick > 0 ? edKick * edKick * (3 - 2 * edKick) : 0; if (alive > 0) aliveT += DT * alive * (0.9f + kk * (edKickDir < 0 ? -9.0f : 7.0f)); /* (its own clock, calm at rest; a change sweeps its light the change's way, and it settles back smoothly, never a jump) */ if (alive <= 0) kk = 0;
+  { float n = (float)lgSeed, t = (float)NOW * (1 + 0.13f * n) + 17.0f * n + (alive > 0 ? aliveT : 0), p = 2.39f * n; /* each piece its own pace and phase */
+    su = 0.5f + 0.4f * (0.55f * sinf(t * 0.27f + p) + 0.3f * sinf(t * 0.43f + 2.0f + 1.7f * p) + 0.15f * sinf(t * 0.71f + 4.4f + 2.3f * p)) + lgSpotLean; sv = 0.32f + (0.1f + 0.16f * alive) * sinf(t * 0.33f + 1.0f + p);
+    spotK = fminf(1, 1 + 0.7f * pk) * fminf(1, 80 / h) * (1 + 0.6f * alive + 0.9f * kk); lglass_light(su - 0.12f); lgSpotLean = 0; lgSeed = 0; } /* (a piece taller than the bar's, the studio's: its spot bends as a pill's does, as the sheets' glass) */ /* every piece of the bar's glass with its own wandering spot, on its own timing, its glint riding with it */
   gfx_shadow(x, y + 12, w, h, r, 40, BLACK_A((int)(64 * fminf(k, 1))));
   { float u0, v0, u1, v1; GLuint t = pk > 0 ? lg_tex(lgBase[0], lgBase[1], lgBase[2], lgBase[3], &u0, &v0, &u1, &v1) : lg_tex(x, y, w, h, &u0, &v0, &u1, &v1); /* the blurred page behind, drawn in at the edges as by a lens (pushed: the picture at rest, stretched with the glass) */
     /* the picture behind changing (signing in, the start screen, the guide, a page of glows): the glass crossfades from the one it had, never a jump */
-    static GLuint curT[4], oldT[4]; static float oldUv[4][4], curUv[4][4], fadeK[4]; static unsigned long long seenF[4];
+    static GLuint curT[6], oldT[6]; static float oldUv[6][4], curUv[6][4], fadeK[6]; static unsigned long long seenF[6];
     if (seenF[sd] + 2 < FRAME) { curT[sd] = t; fadeK[sd] = 0; } /* (not drawn a while: no fade from what it had then) */
     else if (t != curT[sd]) { oldT[sd] = curT[sd]; memcpy(oldUv[sd], curUv[sd], sizeof oldUv[sd]); curT[sd] = t; fadeK[sd] = 1; } /* (from nothing too: out of the plain glass) */
     seenF[sd] = FRAME; curUv[sd][0] = u0; curUv[sd][1] = v0; curUv[sd][2] = u1; curUv[sd][3] = v1; if (fadeK[sd] > 0) fadeK[sd] -= DT / 0.5f;
-    float pull = fminf(h * 0.5f, 30) * (1 + 0.5f * pk); /* (pushed harder, the lens bends more) */
+    float pull = fminf(h * 0.5f, 30) * (1 + 0.5f * pk) * (1 + 0.3f * alive + 0.45f * kk); /* (pushed harder, the lens bends more; a change: a swell) */
     float ok = fadeK[sd] > 0 ? fadeK[sd] * fadeK[sd] * (3 - 2 * fadeK[sd]) : 0;
     if (t) { float na = oldT[sd] ? 1 : 1 - ok; if (na < 0.999f) { gfx_rrect(x, y, w, h, r, RGBA(16, 16, 24, (int)(fminf(110 * k, 200) * ok))); gfx_opacity_push(na); }
       gfx_liquid_spot(su, sv, spotK); gfx_liquid(t, x, y, w, h, r, pull, fminf(k, 1), u0, v0, u1, v1); if (na < 0.999f) gfx_opacity_pop(); }
@@ -458,7 +541,7 @@ static void lg_glass(float x, float y, float w, float h, float r, uint32_t tint,
   gfx_rrect(x, y, w, h, r, col_alpha(tint | 0xff000000u, 0.08f * k));
   gfx_rrect_v(x, y, w, h, r, WHITE_A((int)(fminf(28 * k, 70))), WHITE_A(0));
   gfx_ring(x, y, w, h, r, 1, WHITE_A((int)(fminf(34 * k, 90))));
-  lglass_rim(x, y, w, h, r, 0.10f * k * (1 + 0.4f * pk), (small ? 0.17f : 0.28f) * fminf(k, 1.4f) * (1 + 0.25f * pk), 1); lglass_rim(x, y, w, h, r, 0.05f * k, 0.30f * fminf(k, 1.4f), 0); /* (a soft light: the glint at half) */
+  lglass_rim(x, y, w, h, r, 0.10f * k * (1 + 0.4f * pk), 0.28f * fminf(k, 1.4f) * (1 + 0.25f * pk), 1); lglass_rim(x, y, w, h, r, 0.05f * k, 0.30f * fminf(k, 1.4f), 0); /* (a soft light: the glint at half) */
 }
 /* the edge push (nowhere to go) taken up by the glass holding the focus: it bulges out the way it was pushed, a little
    thinner across, and springs back with the push's rebound, so the focused pill never pokes out of it */
@@ -470,24 +553,22 @@ static void lg_squish(float *x, float *y, float *w, float *h, float nx, float ny
   float qx = fabsf(nx) * 0.3f, qy = fabsf(ny) * 0.4f; *y += qx; *h -= 2 * qx; *x += qy; *w -= 2 * qy;
 }
 static void corner_draw(int i, const char *icon, uint32_t dot, float rot) {
-  float sh = i == NAV_SEARCH ? update_search_shift(topNav.chipX[NAV_SEARCH], topNav.chipX[NAV_SET]) : 0, sf = i == NAV_SEARCH ? search_fade(sh) : 1;
-  if (sf <= 0.001f) return; if (sf < 0.999f) gfx_opacity_push(sf);
-  float f = topNav.cornerF[i].v, x = topNav.chipX[i] + sh, y = 50 - 38;
-  int nd = chipFocused(i); if (nd) gfx_offset_push(nudge_x(&topNav.nudge), nudge_y(&topNav.nudge)); /* the edge push moves the focused icon too */
-  lgSeed = 1 + i; lg_glass(x, y, 76, 76, 38, ACC, 0.85f + 0.3f * f); /* the bar's glass, as the capsule's (its own wandering spot), a little brighter lit */
-  if (f > 0.001f) { float s = 0.78f + 0.22f * topNav.cornerS[i].v; gfx_opacity_push(f); gfx_scale_push(s, s, x + 38, y + 38);
-    gfx_rrect_v(x, y, 76, 76, 38, col_alpha(ACC2 | 0xff000000u, 0.42f), col_alpha(ACC | 0xff000000u, 0.30f)); /* the accent */
-    gfx_scale_pop(); gfx_opacity_pop(); }
+  float px = corner_pill_x(), pw = corner_pill_w(), ph = CLOCK_PH, py = 50 - ph / 2, hc = topNav.chipX[i] + topNav.chipW[i] / 2; int rtl = app_rtl();
+  int nd = chipFocused(i); if (nd) gfx_offset_push(nudge_x(&topNav.nudge), nudge_y(&topNav.nudge)); /* the edge push moves the focused one too */
   static Tween lit[2]; tween_to(&lit[i], chipFocused(i) || chipCur(i) ? 1 : 0, 0.22f, EASE_CSS_EASE); tween_tick(&lit[i], DT); /* lit and back crossfaded, as the tabs' words are */
-  uint32_t col = col_mix(WHITE_A(184), WHITE_A(255), lit[i].v);
-  icon_draw_rot(icon, x + 18, y + 18, 40, col, rot); /* outlined, 40 px */
-  if (i == NAV_SET && update_avail()) { float bx = app_rtl() ? x + 9 + 4.5f : x + 76 - 9 - 4.5f, by = y + 76 - 9 - 4.5f; gfx_circle(bx, by, 7.5f, PAGE); gfx_circle(bx, by, 4.5f, ACC2); } /* an update is waiting */
-  float dk = topNav.dotK[i].v, d = (1 - dk) * (i == NAV_SET ? 1 - update_dot_hide() : 1); if (d > 0.001f) { /* the remote's colour key: a short arc along the top, just inside the rim */
-    uint32_t c = dot | 0xff000000u; gfx_clip_push(x, y, 76, 4 + 9); gfx_ring(x + 3.5f, y + 3.5f, 69, 69, 34.5f, 1.75f, col_alpha(c, 0.32f * d)); gfx_clip_pop(); /* soft ends */
-    gfx_clip_push(x, y, 76, 4 + 5); gfx_ring(x + 3.5f, y + 3.5f, 69, 69, 34.5f, 1.75f, col_alpha(c, 0.5f * d)); gfx_clip_pop(); } /* it steps away when the icon is focused */
+  { float me = topNav.cornerF[i].v, pf = fminf(1, topNav.cornerF[NAV_SET].v + topNav.cornerF[NAV_SEARCH].v), /* (moving between them: the glass stays lit) */ sz = (i == NAV_SET ? 44 : 42) * (1 + 0.14f * me), a = (200 + 55 * fmaxf(lit[i].v, me)) * (1 - 0.5f * fmaxf(0, pf - me)); /* the pill focused: its whole glass lights; the focused icon brighter and bigger, the other one quieter */
+    icon_draw_rot(icon, hc - sz / 2, 50 - sz / 2, sz, WHITE_A((int)a), rot); } /* in the middle of its half, both at the clock digits' line weight (Phosphor's bold sliders; the magnifier's stroke set to match) */
+  if (i == NAV_SET && update_avail()) { float bx = rtl ? hc - 20 : hc + 20, by = 50 + 18; gfx_circle(bx, by, 7.5f, PAGE); gfx_circle(bx, by, 4.5f, ACC2); } /* an update is waiting */
+  float dk = topNav.dotK[i].v, d = (1 - dk) * (i == NAV_SET ? 1 - update_dot_hide() : 1); if (!plat_has_color_keys()) d = 0; if (d > 0.001f) { uint32_t c = dot | 0xff000000u; /* the remote's colour key: a short arc of the pill's rim over its icon (it steps away when focused) */
+    gfx_clip_push(hc - 22, py, 44, 3 + 8); gfx_ring(px + 3, py + 3, pw - 6, ph - 6, ph / 2 - 3, 1.75f, col_alpha(c, 0.4f * d)); gfx_clip_pop();
+    gfx_clip_push(hc - 15, py, 30, 3 + 4); gfx_ring(px + 3, py + 3, pw - 6, ph - 6, ph / 2 - 3, 1.75f, col_alpha(c, 0.6f * d)); gfx_clip_pop(); }
   if (nd) gfx_offset_pop();
-  if (sf < 0.999f) gfx_opacity_pop();
 }
+/* the Settings + Search pill's glass: one piece, lit while either half has the focus */
+static void corner_glass(void) { float f = fminf(1, topNav.cornerF[NAV_SET].v + topNav.cornerF[NAV_SEARCH].v), x = corner_pill_x(), w = corner_pill_w(), y = 50 - CLOCK_PH / 2, h = CLOCK_PH;
+  int nd = chipFocused(NAV_SET) || chipFocused(NAV_SEARCH); if (nd) lg_squish(&x, &y, &w, &h, nudge_x(&topNav.nudge), nudge_y(&topNav.nudge)); /* (pushed against the end: it bulges, as the clock's) */
+  lgSeed = 1; lg_glass(x, y, w, h, h / 2, ACC, 0.85f + 0.3f * f);
+  if (f > 0.004f) { gfx_opacity_push(f); gfx_rrect_v(x, y, w, h, h / 2, WHITE_A(46), WHITE_A(18)); gfx_ring(x, y, w, h, h / 2, 1.5f, WHITE_A(64)); gfx_opacity_pop(); } } /* focused, the whole glass lights as the clock's does, in white light only (no accent: the accent's purple read too strong here) */
 void app_overlay_close(void) { if (app_overlay) { app_overlay->key(K_BACK); app_overlay = NULL; } } /* the guide, a card or a menu closed as Back closes it (its marks kept as usual): something else opens over everything */
 static void chip_focus(int i, int b) { (void)b; if (!topNav.active || topNav.idx != i) { topnav_flush(1); if (!topNav.active) { topNav.active = 1; } topNav.idx = i; topnav_paint(); } }
 static void chip_act(int i, int b) { (void)b; Scr tg = chipScr(i); Scr cur = (SCR == SCR_DETAIL || SCR == SCR_SIM) ? SCR_HOME : SCR; int ci = -1; for (int j = 2; j < 5; j++) if (chipScr(j) == cur) ci = j;
@@ -496,12 +577,19 @@ static void chip_act(int i, int b) { (void)b; Scr tg = chipScr(i); Scr cur = (SC
   if (tg == SCR_SEARCH || tg == SCR_SET) topnav_key(K_OK); /* opens it, the highlight inside */
   else if (i != ci || !app_is_board(SCR)) { topNav.idx = -1; topnav_switch(i); }
   else topnav_enter_content(); }
+/* the face of the one watching, beside Search: the strip of faces on OK (screens/whos.c) */
+static void face_focus(int i, int b) { (void)b; (void)i; if (!topNav.active || topNav.idx != NAV_FACE) { topnav_flush(1); topNav.active = 1; topNav.idx = NAV_FACE; topnav_paint(); } }
+static void face_act(int i, int b) { (void)i; (void)b; app_overlay_close(); face_focus(0, 0); whos_strip_open(); }
+float topnav_editk; /* the Appearance studio (screens/board.c): 0..1 as it opens: the Settings + Search pill goes up and away, the tabs' capsule narrows to the studio's title; the clock pill stays (Colour and Clock show on it) */
+const char *topnav_edit_label = "Appearance"; /* the capsule's words while it is open (English: translated here) */
+/* the tabs' capsule, from its left end to its right (right to left the tabs stand the other way round) */
+static void caps_span(float *x0, float *x1) { int a = app_rtl() ? NAV_LIB : NAV_DISC, b = app_rtl() ? NAV_DISC : NAV_LIB; *x0 = topNav.chipX[a] - 8; *x1 = topNav.chipX[b] + topNav.chipW[b] + 8; }
 void topnav_draw(void) {
   if (!topNav.laidOut) topnav_paint();
   int signin = SCR == SCR_LOGIN; float pg = revpanel_page_k(); /* the reviews risen into the title page: the bar goes up and away for its buttons */
   if (pg >= 0.999f) return;
-  if (!signin && pg < 0.3f) for (int i = 0; i < 5; i++) { float h = i < 2 ? 76 : 66; hit_add_nav(topNav.chipX[i] + (i == NAV_SEARCH ? update_search_shift(topNav.chipX[NAV_SEARCH], topNav.chipX[NAV_SET]) : 0), 50 - h / 2, topNav.chipW[i], h, chip_focus, chip_act, i, 0); }
-  static float barOut, barV; { float want = btr_melt() > 0.04f ? 1.0f : 0.0f, w = 11.0f, dt = DT > 0.05f ? 0.05f : DT; barV += (w * w * (want - barOut) - 2 * w * barV) * dt; barOut += barV * dt; if (fabsf(want - barOut) < 0.002f && fabsf(barV) < 0.01f) { barOut = want; barV = 0; } } /* its own motion: a spring that starts softly, travels and settles (half a second), turning back smoothly from wherever it is */
+  if (!signin && pg < 0.3f) for (int i = 0; i < 5; i++) { float h = i < 2 ? CLOCK_PH : 66; hit_add_nav(topNav.chipX[i], 50 - h / 2, topNav.chipW[i], h, chip_focus, chip_act, i, 0); }
+  static float barOut, barV; { float want = btr_melt() > 0.04f && !homeedit_on() ? 1.0f : 0.0f, /* (the studio's trailer preview: the bar stays, it says where one is) */ w = 11.0f, dt = DT > 0.05f ? 0.05f : DT; barV += (w * w * (want - barOut) - 2 * w * barV) * dt; barOut += barV * dt; if (fabsf(want - barOut) < 0.002f && fabsf(barV) < 0.01f) { barOut = want; barV = 0; } } /* its own motion: a spring that starts softly, travels and settles (half a second), turning back smoothly from wherever it is */
   float mt = barOut < 0 ? 0 : barOut > 1 ? 1 : barOut, ma = mt < 0.15f ? 0 : mt > 0.75f ? 1 : (mt - 0.15f) / 0.6f, rv = ease_apply(EASE_CSS_EASE, app_reveal_x(0, 0.4f)) * (1 - ma * ma * (3 - 2 * ma)); rv *= 1 - pg; if (rv < 1) gfx_opacity_push(rv); /* the background trailer: the bar rises out of the screen, fading across the middle of its way, and comes back as it goes */ float lift = -70 * pg - 140 * mt; if (lift < 0) gfx_offset_push(0, lift);
   float nx = nudge_x(&topNav.nudge), ny = nudge_y(&topNav.nudge);
   if (!signin) {
@@ -510,18 +598,22 @@ void topnav_draw(void) {
     float op = ease_apply(EASE_SNAP, app_reveal_x(0.05f, 0.6f)), opT = ease_apply(EASE_SNAP, app_reveal_x(0.15f, 0.5f)), opC = app_reveal_x(0.3f, 0.4f);
     float hx0 = topNav.chipX[NAV_HOME] - 8, hx1 = topNav.chipX[NAV_HOME] + topNav.chipW[NAV_HOME] + 8, hc = (hx0 + hx1) / 2;
     /* the tabs' capsule: one piece of glass behind the three, brighter while the bar has the focus */
+    float ekS = ease_apply(EASE_SNAP, topnav_editk < 0 ? 0 : topnav_editk > 1 ? 1 : topnav_editk); /* (the studio: the capsule as wide as its title, its words crossfading when it changes) */
+    static char elCur[96], elOld[96]; static double elAt = -10; static float elW; { const char *el = T(topnav_edit_label ? topnav_edit_label : "Appearance"); if (strcmp(el, elCur)) { snprintf(elOld, sizeof elOld, "%s", elCur); snprintf(elCur, sizeof elCur, "%s", el); elAt = elW > 0 ? NOW : -10; }
+      float w = text_width(elCur, 32, 700, 0) + 112; if (elW <= 0 || ekS < 0.001f) elW = w; else elW += (w - elW) * fminf(1, DT * 16); }
     { static Tween lit; tween_to(&lit, topNav.active ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_tick(&lit, DT);
-      float cx0 = topNav.chipX[NAV_DISC] - 8, cx1 = topNav.chipX[NAV_LIB] + topNav.chipW[NAV_LIB] + 8;
-      { static float lean; float want = topNav.active && topNav.idx >= NAV_DISC ? ((topNav.px.v + topNav.pw.v / 2 - cx0) / (cx1 - cx0) - 0.5f) * 0.12f : 0; lean += (want - lean) * fminf(1, DT * 0.8f); /* the light leans a little towards the focused tab, slowly */
-        lgSpotLean = lean; }
-      { float gx = hx0 + (cx0 - hx0) * op, gy = 50 - 39, gw = (hx1 - hx0) + ((cx1 - cx0) - (hx1 - hx0)) * op, gh = 78; if (topNav.active && topNav.idx >= NAV_DISC) lg_squish(&gx, &gy, &gw, &gh, nx, ny); /* the focus pushed against the end: the capsule bulges with it */
+      float cx0, cx1; caps_span(&cx0, &cx1);
+      { static float lean; float want = topNav.active && topNav.idx >= NAV_DISC && topNav.idx <= NAV_LIB ? ((topNav.px.v + topNav.pw.v / 2 - cx0) / (cx1 - cx0) - 0.5f) * 0.12f : 0; lean += (want - lean) * fminf(1, DT * 0.8f); /* the light leans a little towards the focused tab, slowly */
+        lgSpotLean = lean; lgAlive = topnav_editk < 0 ? 0 : topnav_editk > 1 ? 1 : topnav_editk; } /* (Edit Home: the glass alive, lg_glass) */
+      { float gx = hx0 + (cx0 - hx0) * op, gy = 50 - 39, gw = (hx1 - hx0) + ((cx1 - cx0) - (hx1 - hx0)) * op, gh = 78; if (topNav.active && topNav.idx >= NAV_DISC && topNav.idx <= NAV_LIB) lg_squish(&gx, &gy, &gw, &gh, nx, ny); /* the focus pushed against the end: the capsule bulges with it */
+        if (ekS > 0.001f) { float cm = (cx0 + cx1) / 2; gx += (cm - elW / 2 - gx) * ekS; gw += (elW - gw) * ekS; }
         lg_glass(gx, gy, gw, gh, gh / 2, ACC, 0.85f + 0.3f * lit.v); }
       /* the current tab, when the focus is elsewhere: a softer piece of glass inside it */
       static Tween mk[3]; /* (only while the focus is out of the bar: moving to Search or Settings, nothing is left lit on the tabs) */
       for (int i = NAV_DISC; i <= NAV_LIB; i++) { tween_to(&mk[i - NAV_DISC], chipCur(i) && !topNav.active ? 1 : 0, 0.2f, EASE_CSS_EASE); tween_tick(&mk[i - NAV_DISC], DT); }
-      for (int i = NAV_DISC; i <= NAV_LIB; i++) { float a = mk[i - NAV_DISC].v; if (a > 0.01f) { gfx_opacity_push(a); gfx_rrect(topNav.chipX[i], 50 - 30, topNav.chipW[i], 60, 30, WHITE_A(20)); gfx_ring(topNav.chipX[i], 50 - 30, topNav.chipW[i], 60, 30, 1, WHITE_A(46)); gfx_opacity_pop(); } } }
+      for (int i = NAV_DISC; i <= NAV_LIB; i++) { float a = mk[i - NAV_DISC].v * (1 - (topnav_editk > 1 ? 1 : topnav_editk)); if (a > 0.01f) { gfx_opacity_push(a); gfx_rrect(topNav.chipX[i], 50 - 30, topNav.chipW[i], 60, 30, WHITE_A(20)); gfx_ring(topNav.chipX[i], 50 - 30, topNav.chipW[i], 60, 30, 1, WHITE_A(46)); gfx_opacity_pop(); } } }
     /* the focus: liquid accent glass that stretches as it glides and settles back round (its speed, smoothed) */
-    float pa = topNav.pill.v; if (pa > 0.001f) { static float lastX, sv, dir; float x = topNav.px.v, w = topNav.pw.v, h = 62, r = 31; float x0 = lastX; lglass_stretch(&sv, &lastX, x, DT); if (fabsf(x - x0) > 0.01f) dir = x > x0 ? 1 : -1; /* 0..1, and which way */
+    float pa = topNav.pill.v * (1 - (topnav_editk > 1 ? 1 : topnav_editk < 0 ? 0 : topnav_editk)); if (pa > 0.001f) { /* (Edit Home: never a focus on its capsule) */ static float lastX, sv, dir; float x = topNav.px.v, w = topNav.pw.v, h = 62, r = 31; float x0 = lastX; lglass_stretch(&sv, &lastX, x, DT); if (fabsf(x - x0) > 0.01f) dir = x > x0 ? 1 : -1; /* 0..1, and which way */
       float sw = w * (1 + 0.22f * sv), sh = h * (1 - 0.10f * sv), px = x + w / 2 - sw / 2, py = 50 - sh / 2;
       gfx_opacity_push(pa); gfx_offset_push(nx, ny);
       { float u0, v0, u1, v1; GLuint t = lg_tex(px, py, sw, sh, &u0, &v0, &u1, &v1); if (t) { float lag = (-dir * sv * 7.0f + 1.2f * sinf((float)NOW * 0.9f)) / SB_W, wob = 0.8f * sinf((float)NOW * 0.7f + 1) / LG_H; /* the picture in it lags a few units the way it moves, a tiny wobble at rest */
@@ -534,23 +626,33 @@ void topnav_draw(void) {
     for (int i = NAV_DISC; i <= NAV_LIB; i++) {
       int cur = chipCur(i), f = chipFocused(i); float x = topNav.chipX[i], w = topNav.chipW[i];
       int opening = i != NAV_HOME && opT < 0.999f; if (opening) { gfx_offset_push((1 - opT) * (hc - (x + w / 2)), 0); gfx_opacity_push(opT); } /* (from under Home) */
+      float ek0 = topnav_editk < 0 ? 0 : topnav_editk > 1 ? 1 : topnav_editk; if (ek0 > 0.001f) { gfx_offset_push(0, -12 * ek0); gfx_opacity_push(1 - ek0); } /* (Edit Home: the tabs' words make way) */
       if (f) gfx_offset_push(nx, ny);
       { static Tween em[3]; Tween *e = &em[i - NAV_DISC]; tween_to(e, f || (cur && !topNav.active) ? 1 : 0, 0.22f, EASE_CSS_EASE); tween_tick(e, DT); /* bold while focused, or the page shown with the focus elsewhere: crossfaded both ways */
         float ty = 50 - text_line_height(32) / 2.0f, k = e->v;
         if (k < 0.999f) text_draw(chipLabel(i), x + w / 2, ty, 32, 400, WHITE_A((int)(184 * (1 - k))), 0, 0, ALIGN_CENTER);
         if (k > 0.001f) text_draw(chipLabel(i), x + w / 2, ty, 32, 700, WHITE_A((int)(255 * k)), 0, 0, ALIGN_CENTER); }
       if (f) gfx_offset_pop();
+      if (ek0 > 0.001f) { gfx_opacity_pop(); gfx_offset_pop(); }
       if (opening) { gfx_opacity_pop(); gfx_offset_pop(); }
     }
+    float ek = ease_apply(EASE_CSS_EASE, topnav_editk < 0 ? 0 : topnav_editk > 1 ? 1 : topnav_editk);
+    if (ek > 0.001f) { gfx_offset_push(0, -90 * ek); gfx_opacity_push(1 - ek); } /* (the studio: Search and Settings go up and away) */
     if (opC < 0.999f) gfx_opacity_push(opC);
-    update_pill_draw(topNav.chipX[NAV_SET]); /* under the Settings icon, which is its rounded end */
+    update_pill_draw(app_rtl() ? corner_pill_x() : corner_pill_x() + corner_pill_w() - 76); /* out from under the pill's inner end */
+    corner_glass(); { float hx = corner_pill_x() + corner_pill_w() / 2; gfx_rrect(hx - 0.75f, 50 - 14, 1.5f, 28, 0.75f, WHITE_A(56)); } /* the hairline between the halves: always there, over the drop as it passes */
     corner_draw(NAV_SEARCH, "nav_search", RGB(0x2f, 0xd6, 0x6b), 0); /* green key: Search */
-    corner_draw(NAV_SET, "nav_set", RGB(0xef, 0x3b, 0x3b), topNav.setRot.v); /* red key: Settings */
+    corner_draw(NAV_SET, "nav_set", RGB(0xef, 0x3b, 0x3b), 0); /* red key: Settings (single-line sliders: they never turn) */
     if (opC < 0.999f) gfx_opacity_pop();
+    if (ek > 0.001f) { gfx_opacity_pop(); gfx_offset_pop(); }
+    if (ek > 0.001f) { float cx0, cx1; caps_span(&cx0, &cx1); float sk = clampf((float)(NOW - elAt) / 0.2f, 0, 1), ty = 50 - text_line_height(32) / 2.0f + 10 * (1 - ek); /* the capsule says it (its glass alive: lgAlive) */
+      gfx_opacity_push(ek); if (sk < 1 && elOld[0]) text_draw(elOld, (cx0 + cx1) / 2, ty, 32, 700, WHITE_A((int)(255 * (1 - sk))), 0, 0, ALIGN_CENTER);
+      text_draw(elCur, (cx0 + cx1) / 2, ty, 32, 700, WHITE_A((int)(255 * sk)), 0, 0, ALIGN_CENTER); gfx_opacity_pop();
+      }
   }
   if (lift < 0) gfx_offset_pop();
   if (rv < 1) gfx_opacity_pop();
-  lglass_light(0); if (!welcome_is_open()) { float ck = (1 - ma * ma * (3 - 2 * ma)) * (1 - pg); if (ck < 1) gfx_opacity_push(ck); if (lift < 0) gfx_offset_push(0, lift); clock_draw(); if (lift < 0) gfx_offset_pop(); if (ck < 1) gfx_opacity_pop(); } /* the clock: never faded in with the page (it stays where it is through signing in, the start screen and the guide); away only with the bar for a trailer or the reviews */
+  lglass_light(0); if (!welcome_is_open()) { float ck = (1 - ma * ma * (3 - 2 * ma)) * (1 - pg); /* (the studio: the clock stays, a preview of Colour and Clock) */ if (ck < 1) gfx_opacity_push(ck); if (lift < 0) gfx_offset_push(0, lift); clock_draw(); if (lift < 0) gfx_offset_pop(); if (ck < 1) gfx_opacity_pop(); } /* the clock: never faded in with the page (it stays where it is through signing in, the start screen and the guide); away only with the bar for a trailer or the reviews */
 }
 void app_clock_top(void) { extern int welcome_covers(void); if (splash_signed_in() || welcome_covers()) { lglass_light(0); clock_draw(); } } /* (only while the guide really covers the page: a guide left open under a film drew Home's clock over the player's) */ /* over the start screen and the guide: the same clock, in its place */
 
@@ -661,6 +763,12 @@ static void bg_picture(const BgLayer *l, float alpha) {
   gfx_image(l->tex, 0, 0, SB_W, SB_H, 0, WHITE_A((int)(255 * 0.86f * alpha + 0.5f)), u0, v0, u1, v1);
 }
 static void bg_shading(int mode, float alpha) { vig_draw(mode, RGBA(12, 11, 17, (int)(255 * alpha + .5f)), SB_H); }
+/* a still backdrop as the pages draw theirs (a picture of a page: the guide's): the page's colour, the picture at its
+   strength, the shading of a main page (detail 0) or a title page (1) */
+void bg_still(unsigned tex, float aspect, int detail) {
+  gfx_rect(0, 0, SB_W, SB_H, PAGE); if (tex && aspect > 0) { BgLayer l; memset(&l, 0, sizeof l); l.tex = tex; l.aspect = aspect; bg_picture(&l, 1); }
+  bg_shading(detail ? 1 : 0, 1); }
+float bg_shade_at(int detail, float u, float v) { return vig_at(detail ? 1 : 0, app_rtl(), u, v); } /* how dark that shading is there, 0..1 */
 /* the layer as one opaque picture: shading a mix of two pictures is the mix of the two shaded
    pictures, so each layer carries its own shading and the crossfade stays exact */
 static int bg_bake(BgLayer *l) {
@@ -693,6 +801,15 @@ static void bg_layer_draw(BgLayer *l, float alpha) {
   if (bg_bake(l)) { bg_baked_draw(l->baked.tex, alpha); return; }
   if (l->tex) { bg_picture(l, alpha); bg_shading(l->mode, alpha); } /* no offscreen drawing: shaded as drawn */
 }
+/* Home's own face (board_bg_face, asked once a frame): Unfold puts its flat page over it */
+static BgFace bg_face(void) { static BgFace f; static unsigned fr = ~0u; if (fr != FRAME) { fr = FRAME; board_bg_face(&f); } return f; }
+/* the backdrop's two layers as they blend (a new one fading in over the old, or both fading away), each drawn by draw */
+static void bg_layers(void (*draw)(BgLayer *, float, float), float a, float k, float bk) {
+  if (btr_under() && btr_hold_gen()) draw(&bgL[bgTop], a, bk); /* over the trailer's frame: the new one alone, by the cover's fade */
+  else if (bgFadingIn && bgFade.on) { draw(&bgL[!bgTop], a, bk); draw(&bgL[bgTop], k * a, bk); }
+  else if (bgFadingOut && bgFade.on) { draw(&bgL[!bgTop], (1 - k) * a, bk); draw(&bgL[bgTop], (1 - k) * a, bk); }
+  else draw(&bgL[bgTop], a, bk); }
+static void bg_full_layer(BgLayer *l, float alpha, float bk) { (void)bk; bg_layer_draw(l, alpha); }
 /* the picture under the sheets' glass: the shown layer as it is drawn (baked with its shading), upside down */
 unsigned bg_glass_tex(float *alpha) {
   BgLayer *l = &bgL[bgTop]; if (!l->url[0]) return 0;
@@ -714,15 +831,16 @@ void bg_draw(void) {
        and read as a quiet vignette on a trailer without them */
     gfx_rrect_v(0, 0, SB_W, 130, 0, BLACK_A(225), BLACK_A(120)); gfx_rrect_v(0, 130, SB_W, 190, 0, BLACK_A(120), BLACK_A(0));
     uint32_t pg = PAGE & 0x00ffffffu; gfx_rrect_v(0, 809 - 320, SB_W, 190, 0, pg, pg | (120u << 24)); gfx_rrect_v(0, 809 - 130, SB_W, 130, 0, pg | (120u << 24), pg | (235u << 24)); }
+  BgFace fc = bg_face(); /* (Home's own face: Unfold's flat page) */
   if (under && !app_is_board(SCR)) gfx_rect(0, 0, SB_W, SB_H, col_alpha(PAGE | 0xff000000u, cov)); /* on a page with no backdrop (Settings, Search): its own colour comes over the trailer as it gives way */
-  float a = rv * cov; if (a <= 0.001f) return;
+  float fa = (float)(fc.flat >> 24) / 255.0f; uint32_t fl = fc.flat | 0xff000000u; /* (their flat colour under the art, by how far it has come in) */
+  if (fa > 0.002f) gfx_rect(0, 0, SB_W, SB_H, col_alpha(fl, fa * (under ? cov : 1)));
+  float a = rv * cov * fc.fade; if (a <= 0.001f) return;
   if (z != 1) gfx_scale_push(z, z, SB_W / 2, SB_H * 0.37f);
   if (under && btr_hold_gen() && bgGen == btr_hold_gen()) a = 0; /* a key stopped the trailer: its own backdrop never comes back, its last frame stays until the next title's */
   if (a <= 0.001f) { if (z != 1) gfx_scale_pop(); return; }
-  if (under && btr_hold_gen()) bg_layer_draw(&bgL[bgTop], a); /* over the trailer's frame: the new one alone, by the cover's fade */
-  else if (bgFadingIn && bgFade.on) { bg_layer_draw(&bgL[!bgTop], a); bg_layer_draw(&bgL[bgTop], k * a); }
-  else if (bgFadingOut && bgFade.on) { bg_layer_draw(&bgL[!bgTop], (1 - k) * a); bg_layer_draw(&bgL[bgTop], (1 - k) * a); }
-  else bg_layer_draw(&bgL[bgTop], a);
+  bg_layers(bg_full_layer, a, k, 0);
+  if (fa > 0.002f) gfx_rrect_v(0, SB_H * 0.5f, SB_W, SB_H * 0.5f, 0, col_alpha(fl, 0), col_alpha(fl, a * fa)); /* (the art's foot into the flat colour while it goes, not the page's) */
   if (z != 1) gfx_scale_pop();
 }
 /* the window is cleared transparent while the background trailer shows through it */
@@ -730,13 +848,17 @@ int app_bg_video(void) { return btr_under() && (!player_open() || btr_handing())
 
 /* ---- screens, keys ---- */
 static double lastNav; static int curKey; /* the trailer's own idleness: OK (a tap, a hold) neither counts nor stops it */
-static void idle_touch(void) { lastIn = NOW; if (curKey == K_OK) return; lastNav = NOW; btr_key(curKey >= K_LEFT && curKey <= K_DOWN); } /* any other key stops the background trailer at once */
+static void idle_touch(void) { lastIn = NOW; if (curKey == K_OK) return; if (homeedit_keeps_trailer(curKey)) return; /* (the studio's trailer volume: heard on the trailer playing) */ lastNav = NOW; btr_key(curKey >= K_LEFT && curKey <= K_DOWN); } /* any other key stops the background trailer at once */
 float app_trailer_idle(void) { return (float)(NOW - lastNav); }
 void app_trailer_wait(void) { lastNav = NOW; } /* (back in front: a background trailer waits its usual rest again, a phone that relaunched the app has time to send its play) */
 static void idle_touch_by(const char *why) { if (bgt_state() == BGT_LOAD || bgt_state() == BGT_SHOW) fprintf(stderr, "[btr] input: %s\n", why); idle_touch(); }
 void app_touch(void) { idle_touch(); }
 /* the page Settings or Search was opened from: its colour key pressed again there goes back to it */
 static Scr colorFrom; static int colorFromSet;
+/* the screen a Share logs is about, for the developer's list: the one Settings was opened from (Share logs lives in it),
+   the player when it is up */
+const char *app_share_screen(void) { if (player_open()) return "player"; Scr s = SCR == SCR_SET && colorFromSet ? colorFrom : SCR;
+  switch (s) { case SCR_HOME: return "home"; case SCR_DISC: return "discover"; case SCR_LIB: return "library"; case SCR_DETAIL: case SCR_SIM: return "detail"; case SCR_SEARCH: return "search"; case SCR_SET: return "settings"; default: return "other"; } }
 void app_go(Scr s, const void *params, int noStack) {
   idle_touch();
   if (!noStack && SCR != s) { float ox, oy; int has = 1; if (navf.kind == NAV_ZOOM) { ox = navf.x; oy = navf.y; } else has = scr_origin(&ox, &oy); /* nothing focused: a plain fade in, Back toward the middle */
@@ -801,6 +923,31 @@ void app_open_item(const Item *it) {
       fprintf(stderr, "[app] Continue Watching: no stream kept for %s on this TV, the best one\n", it->videoId); player_choose_best(it->type, it->id, it->videoId); return; } }
   DetailParams p; memset(&p, 0, sizeof p); p.it = *it; p.openStreams = it->cw && it->newEp && it->videoId[0]; app_go(SCR_DETAIL, &p, 0); /* a new episode: its streams at once */
 }
+/* whether OK on this card goes straight to playing (as app_open_item does it): a channel (not All channels); a Continue
+   Watching card with its stream kept on this TV, or with best stream on and its episode known. Worked out again only when
+   the card changes or the player closes (the kept stream's check is not for every frame) */
+int app_ok_plays(const Item *it) {
+  static char kid[SB_ID * 2 + 8]; static int last, po = -1; char k[sizeof kid]; int p = player_open();
+  snprintf(k, sizeof k, "%s|%s|%d|%d", it->id, it->videoId, it->cw, best_on()); if (!strcmp(k, kid) && p == po) return last; snprintf(kid, sizeof kid, "%s", k); po = p;
+  if (live_type(it->type)) return last = strcmp(it->id, LIVE_ALL_ID) != 0;
+  if (!it->cw) return last = 0;
+  Stream st; if (sb_resume_stream(it->id, it->videoId, &st)) return last = 1;
+  return last = best_on() && it->videoId[0] && (strcmp(it->type, "series") || strcmp(it->videoId, it->id)); }
+/* Play from Home (Settings, Playback, under the best stream): on Home, OK on a title plays it (where OK already plays,
+   as before; a film its best stream; a series the episode it is at, else its page opens and plays its Play once it
+   knows the episode), and holding OK opens the title's page, not its menu. Channels as always. Discover's For you
+   shelf too (its unit shows the Play pill) */
+int play_home_on(void);
+static int home_title(const Item *it) { return (SCR == SCR_HOME || (SCR == SCR_DISC && board_shelf_card())) && play_home_on() && !live_type(it->type) && strcmp(it->id, LIVE_ALL_ID); }
+static int home_play_key(const Item *it) {
+  if (!home_title(it)) return 0;
+  if (SCR == SCR_DISC) taste_row_opened(it->id); /* (a For you pick played straight from its shelf) */
+  if (app_ok_plays(it)) { app_open_item(it); return 1; }
+  if (strcmp(it->type, "series")) { fprintf(stderr, "[app] Play from Home: %s, the best stream\n", it->id); player_choose_best(it->type, it->id, it->id); return 1; }
+  const cJSON *st = js_obj(lib_get(it->id), "state"); const char *v = st && js_num(st, "timeOffset", 0) > 0 ? js_str(st, "video_id", "") : "";
+  if (v[0] && strcmp(v, it->id)) { fprintf(stderr, "[app] Play from Home: %s at %s, the best stream\n", it->id, v); player_choose_best(it->type, it->id, v); return 1; }
+  DetailParams p; memset(&p, 0, sizeof p); p.it = *it; p.playNow = 1; app_go(SCR_DETAIL, &p, 0); return 1; }
+static void home_hold_page(const Item *it) { DetailParams p; memset(&p, 0, sizeof p); p.it = *it; app_go(SCR_DETAIL, &p, 0); }
 /* long-press OK on any card opens its menu; a short tap does its normal action */
 #define HOLD_MS 550
 static struct { int down, menu; Item item; double at; int has; Screen *ov; } okHold; /* ov: held on an overlay's card (All channels) */ static int menuGuard;
@@ -814,9 +961,11 @@ static void ok_up(void) {
   Screen *ov = okHold.ov; (void)ov;
   if (wasDown && !menu && has) { /* short press = the card's normal action */
     if (ov) { if (app_overlay == ov && ov->open) ov->open(&it); return; }
+    if (home_play_key(&it)) return; /* (Play from Home: OK plays) */
     if (screens[SCR] && screens[SCR]->open) screens[SCR]->open(&it); else app_open_item(&it); }
 }
 static void key_core(int k, int down, int repeat);
+static int crumbClick; /* (the next OK is the pointer's click: the breadcrumb says so) */
 /* ---- the Magic Remote pointer. How it behaves (timings as measured on LG TVs):
    pointing moves the same highlight the arrows move and the screen follows as for the arrows; the brake: while
    the thing under the pointer is still moving the pointer must stand still 150 ms first. A click is OK pressed
@@ -834,6 +983,7 @@ static struct { int on; float x, y; Hit hv; int hasHv; float hx, hy; double move
 /* a platform with no say over its pointer (no plat_pointer_can_hide of its own): the app's pointer goes away after a
    while by itself, as before */
 __attribute__((weak)) int plat_pointer_can_hide(void) { return 1; }
+__attribute__((weak)) int plat_has_color_keys(void) { return 1; } /* the remote has red and green keys: the top bar's rim marks (Android TV asks its input devices) */
 static void ptr_show(void) { PTR.arrowHid = 0; PTR.activeAt = NOW; if (PTR.tvHid) { PTR.tvHid = 0; plat_pointer_visible(1); } if (PTR.on) return; PTR.on = 1; PTR.hasHv = 0; }
 static void ptr_hide(void) { if (!PTR.on) return; PTR.on = 0; PTR.hasHv = 0; }
 static void ptr_put_away(void) { ptr_hide(); if (!PTR.tvHid) { PTR.tvHid = 1; plat_pointer_visible(0); } } /* the TV's own pointer too, as its own apps do (the app's state alone left it on screen) */
@@ -871,7 +1021,7 @@ void app_pointer_button(int down, float x, float y) {
     const Hit *d = hit_at(x, y); if (!d) return;
     if (d->act) { PTR.down = 3; PTR.act = *d; return; }
     if (d->shield || !d->focus) return;
-    d->focus(d->a, d->b); ptr_keep(d); PTR.down = 1; key_core(K_OK, 1, 0); /* OK pressed (held: the card's menu) */
+    d->focus(d->a, d->b); ptr_keep(d); PTR.down = 1; crumbClick = 1; key_core(K_OK, 1, 0); crumbClick = 0; /* OK pressed (held: the card's menu) */
     return; }
   if (PTR.eatUp) { PTR.eatUp = 0; return; }
   int dn = PTR.down; PTR.down = 0; if (!dn) return;
@@ -892,7 +1042,7 @@ void app_key(int k, int down, int repeat) {
   if (k == K_INFO) { if (down && !repeat) { int on = strcmp(store_get("nerdStats", "false"), "true") != 0; store_set("nerdStats", on ? "true" : "false"); toast(on ? T("Stats for nerds on") : T("Stats for nerds off"), 1500, NULL); fprintf(stderr, "[app] Info: stats for nerds %s\n", on ? "on" : "off"); } return; } /* (the remote's Info key, wherever you are) */
   if (down && k == K_OK && !repeat) { if (PTR.eatOk || PTR.down || (PTR.clickAt && NOW - PTR.clickAt < PTR_DEDUPE)) { PTR.eatOk = 1; return; } PTR.okKeyAt = NOW; } /* the click of this same press came first */
   if (!down && k == K_OK && PTR.eatOk) { PTR.eatOk = 0; return; }
-  if (down && saver_on() && k != K_CURSOR_SHOW && k != K_CURSOR_HIDE) { saver_stop(); idle_touch(); if (k == K_OK) PTR.eatOk = 1; return; } /* the key that wakes the screensaver does nothing else */
+  if (down && saver_on() && k != K_CURSOR_SHOW && k != K_CURSOR_HIDE) { char why[40]; snprintf(why, sizeof why, "a key (%d)", k); saver_stop_for(why); idle_touch(); if (k == K_OK) PTR.eatOk = 1; return; } /* the key that wakes the screensaver does nothing else */
   /* OK over a film with the pointer out is the pointer's click, where it points (the TV's norm): on a control it pressed
      play/pause instead, the key going to the film and not to what was under the pointer */
   if (k == K_OK && PTR.okPtr) { /* (the pages already follow the pointer with their focus) */
@@ -916,7 +1066,16 @@ int app_key_held(void) { return keyHeld; }
 static int okDown; /* OK is down (a key or the pointer's button) */
 int app_ok_down(void) { return okDown; }
 float app_hold_k(double at) { float x = (float)((NOW - at) * 1000 - 220) / (HOLD_MS - 220); return x < 0 ? 0 : x > 1 ? 1 : x; }
+/* the last 30 inputs (keys, pointer clicks, how much was typed: never the text), with the screen and the focused
+   item's id: in Share logs and in a freeze's report, for a focus or a keyboard bug */
+static char crumb[30][96]; static int crumbN, crumbHead;
+void app_breadcrumb(const char *what) { char sid[64] = ""; if (screens[SCR] && screens[SCR]->focused) { const Item *fi = screens[SCR]->focused(); if (fi && fi->id[0]) snprintf(sid, sizeof sid, "#%.60s", fi->id); }
+  char *e = crumb[(crumbHead + crumbN) % 30]; if (crumbN == 30) { e = crumb[crumbHead]; crumbHead = (crumbHead + 1) % 30; } else crumbN++;
+  snprintf(e, 96, "%s on %s%s", what, app_share_screen(), sid); }
+int app_breadcrumbs(char *out, size_t cap) { size_t o = 0; out[0] = 0; for (int i = 0; i < crumbN && o + 100 < cap; i++) o += (size_t)snprintf(out + o, cap - o, "[in] %s\n", crumb[(crumbHead + i) % 30]); return (int)o; }
+static const char *key_word(int k) { static const char *const N[] = { "?", "Left", "Right", "Up", "Down", "OK", "Back", "Play", "Pause", "Play/Pause", "Stop", "Rewind", "Forward", "Red", "Green", "Yellow", "Blue", "Channel up", "Channel down", "Exit", "pointer on", "pointer off", "a typed character", "Info" }; return k >= 0 && k < (int)(sizeof N / sizeof N[0]) ? N[k] : "?"; }
 static void key_core(int k, int down, int repeat) {
+  if (down && !repeat && k != K_CHAR) app_breadcrumb(crumbClick && k == K_OK ? "a click" : key_word(k)); /* (typed characters: counted where they are typed, never kept) */
   if (down) keyHeld = repeat != 0;
   if (k == K_OK) okDown = down;
   if (player_open() && streams_over_player()) { if (down && !(k == K_OK && repeat)) streams_over_key(k); return; } /* a channel's streams over the picture: the sheet has the keys */
@@ -944,14 +1103,16 @@ static void key_dispatch(int k, int repeat) {
   if (app_overlay) { if (k == K_OK && menuGuard) return;
     if (k == K_OK && app_overlay->focused) { const Item *fi = app_overlay->focused(); /* an overlay's card (All channels): held, its menu; a tap, its own OK */
       if (fi) { if (!okHold.down) { okHold.down = 1; okHold.menu = 0; okHold.item = *fi; okHold.has = 1; okHold.at = NOW; okHold.ov = app_overlay; } return; } }
-    app_overlay->key(k); return; }
+    { Screen *o = app_overlay; if (o->key(k) != -1 || app_overlay == o) return; } } /* (-1: an overlay found itself closed and let go; the key goes on to the page under it) */
   if (k == K_BACK) { app_back(); return; }
   if (k == K_EXIT) { app_quit(); return; }
+  if ((k == K_RED || k == K_GREEN || k == K_BLUE) && SCR == SCR_HOME && homeedit_on()) return; /* (the studio: no other colour key) */
   if ((k == K_RED || k == K_GREEN) && SCR != SCR_LOGIN) { if (k == K_RED && update_notice_key()) { sound_play(SND_TAB); return; } /* a notice out: red takes you to what it is about */
     int t = k == K_RED ? NAV_SET : NAV_SEARCH; sound_play(SND_TAB);
     if (SCR == chipScr(t) && colorFromSet) { Scr p = colorFrom; colorFromSet = 0; int ci = -1; for (int j = 0; j < 5; j++) if (chipScr(j) == p) ci = j; /* pressed on its own page: back where it was opened from */
       topnav_flush(1); navf.kind = NAV_BACKZ; navf.x = topNav.chipX[t] + topNav.chipW[t] / 2; navf.y = 50; topNav.idx = ci >= 0 ? ci : NAV_HOME;
       app_go(p, NULL, 1); topNav.active = 0; topnav_paint(); return; } topnav_flush(1); if (chipScr(t) != SCR) { topNav.idx = -1; topnav_switch(t); } topNav.idx = t; topnav_enter_content(); return; } /* the remote's colour keys: red Settings, green Search */
+  if (k == K_YELLOW && SCR == SCR_HOME && home_edit_available() && !homeedit_on()) { topnav_flush(1); homeedit_open(); return; } /* the yellow key on Home: Edit Home (in it, yellow closes it again) */
   if (topNav.active) { topnav_key(k); return; }
   if (k == K_OK && screens[SCR] && screens[SCR]->focused) { const Item *fi = screens[SCR]->focused();
     if (fi) { if (!okHold.down) { okHold.down = 1; okHold.menu = 0; okHold.item = *fi; okHold.has = 1; okHold.at = NOW; okHold.ov = NULL; } return; } }
@@ -962,7 +1123,7 @@ void app_refresh_boards(void) { extern void board_invalidate(void); extern void 
 void app_init(void) {
   vig_tex(0); vig_tex(1); /* both shadings made at start: the first title page would make its own mid-zoom */
   topNav.want = -1; NOW = SDL_GetTicks() / 1000.0; lastIn = NOW; lastNav = NOW; bgMode = 0; tween_set(&toastA, 0);
-  accent_apply(); accent_tick(0); sync_init(); btr_init(); castlink_start();
+  accent_apply(); accent_tick(0); sync_init(); btr_init(); castlink_start(); whos_init();
   if (app_launch_cast) btr_cast_hold(20); /* opened by a phone to play something: no trailer before its play */ appUp = 1;
 }
 static void amb_bake(void);
@@ -975,21 +1136,36 @@ void app_tick_behind(float dt) {
   DT = dt; NOW = SDL_GetTicks() / 1000.0; FRAME++;
   away_tick(); sync_tick(); scrobble_tick(); tw_tick(); live_tick(); best_tick(); trailer_tick(); plat_luna_pump(); castlink_tick(dt); player_tick(dt); /* (a phone's best stream, channel or trailer still starts) */
 }
+/* #129: the launch's title, as OK on its Continue Watching card opens it (the stream this TV kept, else the best one
+   when that is on, else the title page); a title not in Continue Watching (or another episode of it): its page. Only
+   once Home is there with nothing over it, after the start's Who's watching, so it plays as the person chosen */
+static void launch_link_tick(void) {
+  if (!launchLink[0] || !app_splash_done || SCR != SCR_HOME || app_overlay || player_open() || !whos_start_done() || whos_is_open() || welcome_is_open()) return;
+  char t[400]; snprintf(t, sizeof t, "%s", launchLink + 18); launchLink[0] = 0; char *id = strchr(t, '/'); if (!id) return; *id++ = 0; char *vid = strchr(id, '/'); if (vid) *vid++ = 0; if (!*t || !*id) return;
+  ItemList cw; memset(&cw, 0, sizeof cw); int n = lib_cw_items(&cw), done = 0;
+  for (int i = 0; i < n && !done; i++) { const Item *it = &cw.items[i]; if (strcmp(it->id, id) || (vid && *vid && strcmp(it->videoId, vid))) continue;
+    Item c = *it; itemlist_clear(&cw); fprintf(stderr, "[life] the launch's title: as its Continue Watching card\n"); app_open_item(&c); done = 1; }
+  if (!done) { itemlist_clear(&cw); char u[420]; snprintf(u, sizeof u, "stremio:///detail/%s/%s%s%s", t, id, vid && *vid ? "/" : "", vid && *vid ? vid : ""); fprintf(stderr, "[life] the launch's title: its page\n"); app_open_external(u, NULL); }
+}
 void app_tick(float dt) {
+  launch_link_tick();
+  { static int gone; if (sb_session_gone_take()) gone = 1; /* the account's session ended elsewhere: the sign-in, with a word (never over a film: once it closes) */
+    if (gone && !player_open() && SCR != SCR_LOGIN) { gone = 0; app_overlay_close(); toast(T("Your Stremio sign-in ended on another device. Sign in again"), 4500, NULL); app_go(SCR_LOGIN, NULL, 1); } }
   DT = dt; NOW = SDL_GetTicks() / 1000.0; FRAME++; away_tick();
   ptr_idle();
   ptr_frame();
   { static int swelled; if (app_hold_progress() > 0 && !swelled) { swelled = 1; sound_play(SND_HOLD); } else if (!okHold.down) swelled = 0; } /* holding OK: a low swell as the line starts round */
-  if (okHold.down && !okHold.menu && (NOW - okHold.at) * 1000 >= HOLD_MS) { okHold.menu = 1; menuGuard = 1; orbs_pulse(ORB_HOLD, 1); if (app_card_menu_hook) app_card_menu_hook(&okHold.item); }
+  if (okHold.down && !okHold.menu && (NOW - okHold.at) * 1000 >= HOLD_MS) { okHold.menu = 1; menuGuard = 1; orbs_pulse(ORB_HOLD, 1); if (!okHold.ov && home_title(&okHold.item)) home_hold_page(&okHold.item); else if (app_card_menu_hook) app_card_menu_hook(&okHold.item); } /* (Play from Home: held, the title's page) */
   timer_tick(&xin, dt); timer_tick(&xmvT, dt); timer_tick(&xoutT, dt);
   saver_tick(dt);
   accent_tick(dt); tint_tick(); toast_tick(dt); clock_tick(); if (SCR == SCR_LOGIN || splash_signed_in()) login_glow_bake(); /* (the sign-in's glass: the glows under it) */ amb_bake(); topnav_tick(dt); bg_tick(dt); lg_tick(); sync_tick(); scrobble_tick(); tw_tick(); live_tick(); update_tick(dt); best_tick();
   curKey = 0; /* (a page switch later in the frame is not a key's) */
-  btr_tick(dt); lpk_tick(dt); welcome_tick(); { extern void supportcard_tick(void); supportcard_tick(); } lift_tick(dt); tabs_warm_tick();
+  { extern void taste_tick(int); taste_tick(player_open()); } /* (Taste: a build when due, its answers taken) */
+  btr_tick(dt); lpk_tick(dt); { extern void profiles_tick(void), profcarry_tick(void), face_tick(float); profiles_tick(); profcarry_tick(); face_tick(dt); } whos_tick(); welcome_tick(); { extern void supportcard_tick(void), crashcard_tick(void); supportcard_tick(); crashcard_tick(); } lift_tick(dt); if (!whos_covers()) tabs_warm_tick(); /* (the other tabs made once the profiles page has gone: its first seconds stuttered under them) */
   { static int greeted; if (!greeted && app_splash_done) { greeted = 1; sound_play(SND_START); } } /* start-up: one very faint sound */
   { static int wasP, wasQ; int po = player_open(); if (po != wasP) { wasP = po; if (po) sound_play(SND_PLAY); }
     int q = po && !player_page_morphing(); if (q != wasQ) { wasQ = q; sound_quiet(q); } { extern int hub_on(void); sound_keep(hub_on() && !po); } } /* into the player: one faint sound, then the film has the audio alone (let go once a preview has grown: closing the sound device mid-move cost the TV a frame) */
-  castlink_tick(dt); /* (a phone drives the film too: before the app rests under it) */
+  castlink_tick(dt); search_link_tick(); /* (a phone drives the film too: before the app rests under it) */
   player_tick(dt); if (player_open() && player_cover() >= 0.999f) return; /* the app rests while the film plays (not while the player fades over it or away from it) */
   if (screens[SCR] && screens[SCR]->tick) screens[SCR]->tick(dt);
   /* every overlay that has shown keeps ticking after it lets go (its closing motion plays out, and its state settles:
@@ -1042,6 +1218,7 @@ void app_ambient_draw(void) { if (ambGuide) ambient_draw(); } /* (the guide's, o
 /* the top bar's glass: what lies under the bar (the backdrop) drawn at an
    eighth of its size into a strip and lightly blurred, made again when the backdrop changes and each frame while it fades, never else */
 static GfxTarget lgS[3]; static int lgOk; static unsigned lgGen = ~0u; static int lgScr = -1; static double lgAt;
+static GfxTarget lgF[3]; static int lgFOk, lgFWant; /* the same, the whole page (the studio's rail and card stand below the bar's strip): made only while they show */
 /* a backdrop layer's top strip, at a: its own picture unshaded (else its baked one, upside down); never a bake here (a
    second offscreen picture inside this one) */
 static void lg_layer(BgLayer *l, float a) {
@@ -1051,36 +1228,67 @@ static void lg_layer(BgLayer *l, float a) {
     gfx_image(l->tex, 0, 0, SB_W, LG_H, 0, WHITE_A((int)(255 * a + 0.5f)), u0, v0, u1, v0 + (v1 - v0) * (LG_H / SB_H)); return; }
   if (!l->bakedOk || strcmp(l->bakedUrl, l->url)) return;
   gfx_image(l->baked.tex, 0, 0, SB_W, LG_H, 0, WHITE_A((int)(255 * a + 0.5f)), 0, 1, 1, 1 - LG_H / SB_H); }
+/* a backdrop layer over the whole page as it shows (its shaded copy, or the picture and its shading drawn): never a bake here */
+static void lg_full_layer(BgLayer *l, float a) {
+  if (a <= 0.002f || !l->url[0]) return;
+  if (l->bakedOk && !strcmp(l->bakedUrl, l->url)) { gfx_image(l->baked.tex, 0, 0, SB_W, SB_H, 0, WHITE_A((int)(255 * a + 0.5f)), 0, 1, 1, 0); return; }
+  if (l->tex) { bg_picture(l, a); bg_shading(l->mode, a); } }
 static void lg_bake(void) {
   int W = 960, H = 56, bw = 480, bh = 28; /* half size, lightly blurred: the glass shows the picture, softened, so its lens has something to bend */
   int sw[3] = { W, bw, bw }, sh[3] = { H, bh, bh };
   for (int i = 0; i < 3; i++) if (!lgS[i].fbo && !gfx_target_create(&lgS[i], sw[i], sh[i])) { lgOk = 0; return; }
   float k = bgFade.on ? ease_apply(EASE_CSS_EASEOUT, timer_x(&bgFade)) : 1, rv = ease_apply(EASE_CSS_EASE, app_reveal_x(0.05f, 0.7f));
+  BgFace fc = bg_face(); void (*lay)(BgLayer *, float) = lg_layer; rv *= fc.fade; /* (Home's own face: Unfold's flat page, the art gone) */
   gfx_target_begin(&lgS[0], PAGE); /* the backdrop's two layers as bg_draw blends them */
-  if (bgFadingIn && bgFade.on) { lg_layer(&bgL[!bgTop], rv); lg_layer(&bgL[bgTop], k * rv); }
-  else if (bgFadingOut && bgFade.on) { lg_layer(&bgL[!bgTop], (1 - k) * rv); lg_layer(&bgL[bgTop], (1 - k) * rv); }
-  else lg_layer(&bgL[bgTop], rv);
+  if (fc.flat >> 24) gfx_rect(0, 0, SB_W, LG_H, col_alpha(fc.flat | 0xff000000u, (float)(fc.flat >> 24) / 255.0f));
+  if (bgFadingIn && bgFade.on) { lay(&bgL[!bgTop], rv); lay(&bgL[bgTop], k * rv); }
+  else if (bgFadingOut && bgFade.on) { lay(&bgL[!bgTop], (1 - k) * rv); lay(&bgL[bgTop], (1 - k) * rv); }
+  else lay(&bgL[bgTop], rv);
+  board_glass_under(); /* (and what Home's layout lays over it: Cinema's veils, Unfold's glow) */
   gfx_target_end();
   gfx_target_begin(&lgS[1], PAGE); gfx_image(lgS[0].tex, 0, 0, SB_W, LG_H, 0, WHITE_A(255), 0, 1, 1, 0); gfx_target_end();
   gfx_blur_pass(&lgS[2], lgS[1].tex, bw, bh, 0, 1.0f); gfx_blur_pass(&lgS[1], lgS[2].tex, bw, bh, 1, 1.0f);
   lgOk = 1; lgAt = NOW;
+  if (lgFWant) { /* the whole page, for the studio's glass: the same layers at a quarter of the screen, blurred at an eighth */
+    if (!lgF[0].fbo && (!gfx_target_create(&lgF[0], 480, 270) || !gfx_target_create(&lgF[1], 240, 135) || !gfx_target_create(&lgF[2], 240, 135))) { lgFOk = 0; return; }
+    gfx_target_begin(&lgF[0], PAGE);
+    if (fc.flat >> 24) gfx_rect(0, 0, SB_W, SB_H, col_alpha(fc.flat | 0xff000000u, (float)(fc.flat >> 24) / 255.0f));
+    if (bgFadingIn && bgFade.on) { lg_full_layer(&bgL[!bgTop], rv); lg_full_layer(&bgL[bgTop], k * rv); }
+    else if (bgFadingOut && bgFade.on) { lg_full_layer(&bgL[!bgTop], (1 - k) * rv); lg_full_layer(&bgL[bgTop], (1 - k) * rv); }
+    else lg_full_layer(&bgL[bgTop], rv);
+    board_glass_under(); gfx_target_end();
+    gfx_target_begin(&lgF[1], PAGE); gfx_image(lgF[0].tex, 0, 0, SB_W, SB_H, 0, WHITE_A(255), 0, 1, 1, 0); gfx_target_end();
+    gfx_blur_pass(&lgF[2], lgF[1].tex, 240, 135, 0, 1.0f); gfx_blur_pass(&lgF[1], lgF[2].tex, 240, 135, 1, 1.0f); lgFOk = 1; }
 }
 static void lg_tick(void) {
   if (SCR == SCR_LOGIN || player_open()) return;
-  int want = !lgOk || lgGen != bgGen || lgScr != (int)SCR || bgFade.on || app_reveal_x(0.05f, 0.7f) < 1; /* (each frame while the backdrop fades: the glass fades with it) */
-  if (want) { lgGen = bgGen; lgScr = (int)SCR; lg_bake(); }
+  BgFace fc = bg_face(); static int lgFace = -1; int fk = (int)(fc.fade * 8 + .5f); /* (Home's face: the art's fade in eighths) */
+  /* made again when what is behind the bar changes: a new backdrop (and each frame while it fades), another page, Home's
+     face, the layout's own shading over it (Cinema's veils, Unfold's glow and its colour: board_glass_sig; every other
+     frame at most while that glides), a picture that was still decoding when it was last made, the studio's glass wanted */
+  static unsigned lgSig, lgSigF; static int lgLoaded = -1, lgFw; unsigned sig = board_glass_sig(); int fw = homeedit_glass() != 0;
+  int loaded = (bgL[bgTop].tex != 0) + 2 * (bgL[bgTop].bakedOk && !strcmp(bgL[bgTop].bakedUrl, bgL[bgTop].url)); /* (its picture in, its shaded copy made: each changes what the glass shows) */
+  int want = !lgOk || lgGen != bgGen || lgScr != (int)SCR || bgFade.on || app_reveal_x(0.05f, 0.7f) < 1 || fk != lgFace || loaded != lgLoaded || (fw && !lgFw) || (fw && !lgFOk); /* (each frame while the backdrop fades: the glass fades with it) */
+  if (!want && sig != lgSig && FRAME - lgSigF >= 2) want = 1;
+  if (want) { lgGen = bgGen; lgScr = (int)SCR; lgFace = fk; lgSig = sig; lgSigF = FRAME; lgLoaded = loaded; lgFWant = fw; lg_bake(); }
+  lgFw = fw; if (!fw && lgF[0].fbo && lgFOk) { for (int i = 0; i < 3; i++) gfx_target_free(&lgF[i]); lgFOk = 0; } /* (the studio closed: its memory back) */
 }
 /* the strip's part under a box: its texture and uv (0 when there is none yet) */
 static GLuint lg_tex(float x, float y, float w, float h, float *u0, float *v0, float *u1, float *v1) {
   if (SCR == SCR_LOGIN || splash_signed_in()) { GLuint g = login_glow_tex(); *u0 = x / SB_W; *u1 = (x + w) / SB_W; *v0 = 1 - y / SB_H; *v1 = 1 - (y + h) / SB_H; return g; } /* signing in: the glows */
   if (welcome_is_open() || ((SCR == SCR_SET || SCR == SCR_SEARCH) && !app_overlay)) { GLuint g = app_ambient_glass_tex(); if (g) { *u0 = x / SB_W; *u1 = (x + w) / SB_W; *v0 = 1 - y / SB_H; *v1 = 1 - (y + h) / SB_H; return g; } } /* the glows' pages: the glows */
+  if (y + h > LG_H + 2 && lgFOk) { *u0 = x / SB_W; *u1 = (x + w) / SB_W; *v0 = 1 - y / SB_H; *v1 = 1 - (y + h) / SB_H; return lgF[1].tex; } /* (below the bar's strip: the whole page's) */
   if (!lgOk) return 0; *u0 = x / SB_W; *u1 = (x + w) / SB_W; *v0 = 1 - y / LG_H; *v1 = 1 - (y + h) / LG_H; return lgS[1].tex; }
+/* a piece of the bar's liquid glass anywhere on the page (the studio's rail and card): seed its own wander (4, 5) */
+void app_liquid_glass(float x, float y, float w, float h, float r, float k, int seed) { lgSeed = seed; lg_glass(x, y, w, h, r, ACC, k); lglass_light(0); }
 static int *pgSnapReady, *pgSnapGone; /* (the page's picture under a growing preview: see app_draw) */
 static unsigned drawN, pgSnapAt; /* (the frame the picture was taken on: the move starts on the next one, never on that slow frame) */
 int app_snapshot_ready(void) { return (pgSnapReady && *pgSnapReady && drawN != pgSnapAt) || (pgSnapGone && *pgSnapGone); }
 static void page_draw(void) {
   if (welcome_covers() && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } /* the guide's page hides all of it */
-  { extern int supportcard_covers(void); if (supportcard_covers() && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } } /* the support card's frosted picture hides all of it */
+  { extern int supportcard_covers(void), crashcard_covers(void); if ((supportcard_covers() || crashcard_covers()) && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } }
+  { extern int pstudio_covers(void); if (pstudio_covers() && app_overlay->draw) { app_overlay->draw(); return; } } /* the Player studio's still hides all of it */
+  if (whos_covers() && app_overlay && app_overlay->draw) { app_overlay->draw(); return; } /* Who's watching's own page hides all of it */ /* the support card's frosted picture hides all of it */
   if (app_overlay && app_overlay->draw && hub_covers_page()) { /* All channels covers it all: only it, and what closes over it */
     for (int k = 0; k < nseenOv; k++) if (seenOv[k] != app_overlay && seenOv[k]->draw && !(ovOpener[k] == app_overlay)) seenOv[k]->draw();
     app_overlay->draw();
@@ -1132,7 +1340,7 @@ void app_draw(void) {
         int g = (int)(255 * pa + .5f); /* (its picture darkened in one pass: the same as black laid over it, one full-screen layer instead of two) */
         if (pgSnapOk) gfx_image(pgSnap.tex, 0, 0, SB_W, SB_H, 0, RGBA(g, g, g, 255), 0, 1, 1, 0);
         else { if (pa > 0.003f) page_draw(); if (pa < 0.999f) gfx_rect(0, 0, SB_W, SB_H, BLACK_A(255 - g)); } }
-      else { if (pa < 0.999f) gfx_opacity_push(pa); if (pa > 0.003f) page_draw(); if (pa < 0.999f) gfx_opacity_pop(); } } sx_layer(1); player_draw(); streams_over_frame(app_dt()); sx_layer(0); sx_flush(); toast_draw(); saver_draw(); return; }
+      else { if (pa < 0.999f) gfx_opacity_push(pa); if (pa > 0.003f) page_draw(); if (pa < 0.999f) gfx_opacity_pop(); } } sx_layer(1); player_draw(); whos_player_badge(); streams_over_frame(app_dt()); sx_layer(0); sx_flush(); toast_draw(); saver_draw(); return; }
   if (saver_covers()) { saver_draw(); return; } /* nothing under it is seen: not drawn */
   page_draw();
   sx_flush(); /* a logo or poster on its way from the last page */

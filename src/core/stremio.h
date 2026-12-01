@@ -18,12 +18,14 @@ typedef struct {
   char videoId[SB_VID]; float progress, left; int cw;
   int ep; char epName[256];      /* an episode card on a title page: its menu offers the streams */
   int newEp; double airAt;       /* Continue Watching: new episodes out since it was watched; Upcoming: when it airs */
+  int shape;                     /* the addon's posterShape: 0 poster (2:3), 1 landscape (16:9), 2 square (#116) */
 } Item;
 typedef struct { Item *items; int n; int total; /* total: the metas in the answer (a page may hold more than kept); -1: the source did not answer */ } ItemList;
 
 /* url: the first page as asked (also the cache's name); path: the address before the extra part, extra: what the
    first page is asked with (a required property's first option, or none), skip: the catalog takes "skip" (pages) */
-typedef struct { char title[96], type[16], url[512], key[48], path[512], extra[200]; int skip; } CatalogDef;
+#include "core/addons.h"
+typedef struct { char title[96], type[16], url[SB_ADDON_REQ + 256], key[48], path[SB_ADDON_REQ], extra[200], okey[16], q[SB_ADDON_Q]; int skip; } CatalogDef; /* key: stable (an installed catalog: h + a hash of addon id, type and catalog id); okey: its old position key (a<addon>_<catalog>), for layouts saved with it */
 
 int  sb_init(void);
 /* ---- account ---- */
@@ -35,7 +37,11 @@ typedef void (*SbCb)(int ok, const char *err, void *ud);
 void sb_login(const char *email, const char *password, SbCb cb, void *ud);
 void sb_finish_login(const char *authKey, SbCb cb, void *ud);   /* QR sign-in: fetches the user */
 void sb_logout(void);
+int  sb_session_check(const cJSON *answer); /* an API answer saying the session no longer exists: signed out here (data kept); 1 when it said so */
+int  sb_session_gone_take(void);           /* 1 once after the session was found gone: the app opens the sign-in */
 void sb_forget_local(void);   /* this TV signs out (its kept account, addons, library), the session itself left alone */
+void sb_profiles_init(void);   /* once, before the account is entered: what a switch of person starts again (core) */
+int  sb_hidden_id(const char *id);   /* the app's own entries in the account (sealed, or plain from before): never a title in any list */
 void sb_sync_addons(void (*cb)(int changed, void *ud), void *ud); /* changed: 1 the list changed, 0 the same, -1 the account didn't answer, -2 signed out */
 void sb_addon_sync_counts(int *added, int *removed); /* the last sync's addons in and out */
 void sb_pull_library(void (*cb)(int changed, void *ud), void *ud);
@@ -43,6 +49,7 @@ void sb_sync_soon(int force);          /* pull if the last one was a while ago (
 unsigned sb_lib_sync_age(void);        /* ms since the last library pull began (huge when none yet) */
 cJSON *sb_addons(void);                /* the installed addon list (array), including those off on this TV */
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
+unsigned sb_addons_sig(void);                /* the addons on now for the profile in use, as one number (a switch: the rows that depend on them made again) */
 void sb_addon_key(const cJSON *addon, char *out, size_t cap);  /* its manifest id, or its URL */
 
 /* ---- catalogs ---- */
@@ -65,6 +72,7 @@ void itemlist_clear(ItemList *l);  /* the items of a list kept elsewhere */
 /* ---- metadata ---- */
 void sb_meta(const char *type, const char *id, void (*cb)(cJSON *meta, void *ud), void *ud); /* meta belongs to the cache (do not free) */
 cJSON *sb_meta_cached(const char *type, const char *id);
+void sb_meta_tick(void); /* every frame: a title page whose addon is stuck gets Cinemeta's */
 void sb_fill_item(Item *it, const cJSON *m, const char *type);
 const char *sb_poster_of(const Item *it, char *buf, size_t cap);
 const char *sb_bg_small(const Item *it, char *buf, size_t cap);
@@ -110,18 +118,21 @@ unsigned lib_version(void);             /* bumps on every change: boards rebuild
    (opened on another device, never played); hdrs / rhdrs: proxyHeaders' request and response headers ("Name: value"
    lines) sent with every request for it; binge: behaviorHints.bingeGroup; size / hash: videoSize / videoHash */
 #define SB_URL_MAX 4096 /* some addons' debrid links run past 2 KB (their whole setup sealed in the address) */
-typedef struct { char addon[96], name[256], title[512], url[SB_URL_MAX], filename[256]; int p2p;
+typedef struct { char addon[96], name[256], title[1024], url[SB_URL_MAX], filename[256]; int p2p;
   char ext[512], hdrs[512], rhdrs[256], binge[96], hash[24]; double size; int notWeb, nsubs; } Stream;
 typedef struct { char name[96]; Stream *items; int n; } StreamGroup;
 typedef void (*StreamPartCb)(StreamGroup *g, int groupIdx, void *ud);
 typedef void (*StreamDoneCb)(int total, void *ud);
 unsigned sb_streams(const char *type, const char *vid, StreamPartCb part, StreamDoneCb done, void *ud);
+int sb_magnet_url(const char *magnet, char *out, size_t cap);
+const char *sb_host_class(const char *url); /* an addon's address as the logs say it: cinemeta, strem.io, elfhosted, localhost, self-hosted (home network), hosted; never the address */ /* a magnet link as the engine's p2p:// address; 0 when it names no torrent */
 /* the same, also told after each answer how many addons are still out of how many (the "waiting for N addons" line) */
 typedef void (*StreamAnsCb)(int pending, int count, void *ud);
 unsigned sb_streams_ex(const char *type, const char *vid, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud);
 /* the addons that serve streams for this video, in the user's order (their names); then one of them alone, by that place */
 int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int max);
 unsigned sb_streams_one(const char *type, const char *vid, int which, StreamPartCb part, StreamDoneCb done, void *ud);
+unsigned sb_streams_probe(const char *type, const char *vid, int which, StreamPartCb part, StreamDoneCb done, void *ud); /* the same for Taste's check: the answer kept 10 minutes for the stream list */
 void sb_stream_info(const Stream *s, char *out, size_t cap);
 /* the last played stream of a title/episode */
 int  sb_resume_stream(const char *id, const char *vid, Stream *out);
@@ -131,7 +142,8 @@ void sb_remember_stream(const char *id, const char *vid, const Stream *s);
 /* from: where it came from (the stream itself, a subtitles addon, the OpenSubtitles fallback); addon: that source's
    name; label: the addon's own label for it ("" when none); order: the addon's place in the list */
 enum { SUB_STREAM = 0, SUB_ADDON = 1, SUB_FALLBACK = 2 };
-typedef struct { char lang[24], name[64], url[1024]; int n; char addon[64], label[96]; int from, order; char rel[96]; int hm, forced; double fps; } SubEntry; /* rel: the file's own name when told; hm: found by the video's hash; forced: only the lines in another language and the signs (its flag, else its name); fps: the frame rate it was timed for (0 unknown) */
+#define SB_SUB_URL 2048 /* a subtitle's address: an addon that keeps its setup in its own address (past 1 KB) gives subtitles under it (#30); 2 KB, not the 4 of an addon's own address: kept per entry (lists of hundreds, 128 streams' carried ones) */
+typedef struct { char lang[24], name[64], url[SB_SUB_URL]; int n; char addon[64], label[96]; int from, order; char rel[96]; int hm, forced; double fps; } SubEntry; /* rel: the file's own name when told; hm: found by the video's hash; forced: only the lines in another language and the signs (its flag, else its name); fps: the frame rate it was timed for (0 unknown) */
 /* the subtitles a stream object carried (stream.subtitles), kept from its addon's answer; *out malloc'd (NULL when none) */
 int  sb_stream_subs(const Stream *s, SubEntry **out);
 
