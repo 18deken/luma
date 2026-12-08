@@ -160,7 +160,7 @@ static const uint32_t ACCENTS[18][4] = {
   { 0xef4444, 0xfca5a5, 0xfecaca, 0xb91c1c },
   { 0xf97316, 0xfdba74, 0xfed7aa, 0xc2410c },
   { 0xf59e0b, 0xfcd34d, 0xfde68a, 0xb45309 },
-  { 0xeab308, 0xfde047, 0xfef08a, 0xa16207 },
+  { 0xd99a32, 0xf1c06b, 0xffdf9a, 0x9b641b },
   { 0x84cc16, 0xbef264, 0xd9f99d, 0x4d7c0f },
   { 0x22c55e, 0x86efac, 0xbbf7d0, 0x15803d },
   { 0x10b981, 0x6ee7b7, 0xa7f3d0, 0x047857 },
@@ -170,7 +170,7 @@ static const uint32_t ACCENTS[18][4] = {
   { 0x3b82f6, 0x93b4ff, 0xc4d6ff, 0x1d4ed8 },
   { 0x6366f1, 0xa5b4fc, 0xc7d2fe, 0x4338ca },
   { 0x9aa3b5, 0xd3d8e2, 0xeef0f4, 0x525a6c } }; /* (round the wheel, then graphite: a cool glassy grey; purple, the first, is the dynamic modes' default) */
-#define ACC_DEFAULT ACCENTS[0]
+#define ACC_DEFAULT ACCENTS[8] /* ATV Luma: warm cinematic gold */
 const uint32_t *settings_accent_rgb(int i) { return ACCENTS[i < 0 ? 0 : i > 17 ? 17 : i]; }
 static const uint32_t TINT_GREY[4] = { 0x9aa6bd, 0xc1c9d8, 0xe1e5ee, 0x5d6880 };
 static uint32_t accFrom[5], accTo[5]; static Timer1 accFade; static int accSet; static float accDur = 0.75f;
@@ -195,7 +195,7 @@ static void accent_tick(float dt) {
 uint32_t acc_a(float a) { return col_alpha(ACC, a); }
 static const char *accent_mode(void) { const char *a = store_get("accent", "logo"); if (!strcmp(a, "duo")) a = "adaptive"; return a; }
 int accent_dynamic(void) { const char *a = accent_mode(); return !strcmp(a, "adaptive") || !strcmp(a, "logo"); }
-static const uint32_t *fixed_accent(void) { const char *a = accent_mode(); for (int i = 0; i < 18; i++) if (!strcmp(a, ACCENT_KEYS[i])) return ACCENTS[i]; return ACCENTS[0]; }
+static const uint32_t *fixed_accent(void) { const char *a = accent_mode(); for (int i = 0; i < 18; i++) if (!strcmp(a, ACCENT_KEYS[i])) return ACCENTS[i]; return ACCENTS[8]; }
 /* a swatch made usable as an accent: its own hue and character, lightness/saturation brought into range */
 static void accent_of(const Swatch *w, const Swatch *w2, uint32_t out[4]) {
   float s = clampf(w->s * 1.1f, .38f, .92f), h = w->h, l = clampf(w->l, .48f, .64f);
