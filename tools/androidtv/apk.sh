@@ -129,4 +129,4 @@ DEST="$ROOT/dist/atv-luma-$VERSION-$MODE.apk"; cp "$SRC" "$DEST"
 echo "APK: $DEST ($(ls -lh "$DEST" | awk '{print $5}')), both processors: $L64"
 # a release: the files as published, the versioned one (the in-app update reads its name and checksum) and the same file
 # under a name that never changes (releases/latest/download/stremio-origin-androidtv.apk: the Downloader code's address)
-if [ "$MODE" = release ]; then P="$ROOT/dist/universal-$VERSION"; mkdir -p "$P"; cp "$DEST" "$P/atv-luma-$VERSION.apk"; cp "$DEST" "$P/atv-luma.apk"; echo "to publish: $P/stremio-origin-androidtv-$VERSION.apk and $P/stremio-origin-androidtv.apk (the same file)"; fi
+if [ "$MODE" = release ]; then P="$ROOT/dist/universal-$VERSION"; mkdir -p "$P"; cp "$DEST" "$P/atv-luma-$VERSION.apk"; cp "$DEST" "$P/atv-luma.apk"; echo "to publish: $P/atv-luma-$VERSION.apk and $P/atv-luma.apk (the same file)"; fi
