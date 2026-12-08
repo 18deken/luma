@@ -1,0 +1,10 @@
+Performing Streamed Install
+Success
+Starting: Intent { cmp=app.lumatv.mx/.movil.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.lumatv.mx/.movil.MainActivity
+TotalTime: 2484
+WaitTime: 2486
+Complete
+pid: none

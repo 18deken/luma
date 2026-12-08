@@ -1,0 +1,134 @@
+12-08 20:20:42.520 I/init    (    0): starting service 'exec 1 (/system/bin/linkerconfig --target /linkerconfig/bootstrap)'...
+12-08 20:20:42.524 I/init    (    0): SVC_EXEC service 'exec 1 (/system/bin/linkerconfig --target /linkerconfig/bootstrap)' pid 135 (uid 0 gid 0+0 context default) started; waiting...
+12-08 20:20:42.534 I/        (    0): linkerconfig (135) used greatest stack depth: 12160 bytes left
+12-08 20:20:42.534 I/init    (    0): Service 'exec 1 (/system/bin/linkerconfig --target /linkerconfig/bootstrap)' (pid 135) exited with status 0 waiting took 0.010000 seconds
+12-08 20:20:42.539 I/init    (    0): Sending signal 9 to service 'exec 1 (/system/bin/linkerconfig --target /linkerconfig/bootstrap)' (pid 135) process group...
+12-08 20:20:43.351 I/init    (    0): linkerconfig generated /linkerconfig with mounted APEX modules info
+12-08 20:20:46.410 I/init    (    0): linkerconfig generated /linkerconfig with mounted APEX modules info
+12-08 20:20:47.444 D/AndroidRuntime(  289): >>>>>> START com.android.internal.os.ZygoteInit uid 0 <<<<<<
+12-08 20:20:47.487 I/AndroidRuntime(  289): Using default boot image
+12-08 20:20:47.487 I/AndroidRuntime(  289): Leaving lock profiling enabled
+12-08 20:20:47.777 D/AndroidRuntime(  290): >>>>>> START com.android.internal.os.ZygoteInit uid 0 <<<<<<
+12-08 20:20:47.866 I/AndroidRuntime(  290): Using default boot image
+12-08 20:20:47.866 I/AndroidRuntime(  290): Leaving lock profiling enabled
+12-08 20:20:53.375 I/system_server(  493): WaitForGcToComplete blocked Explicit on ClassLinker for 86.081ms
+12-08 20:20:55.891 I/AndroidRuntime(  840): VM exiting with result code 0, cleanup skipped.
+12-08 20:20:56.000 I/AndroidRuntime(  848): VM exiting with result code 0, cleanup skipped.
+12-08 20:21:01.368 D/AndroidRuntime( 1471): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-08 20:21:01.402 I/AndroidRuntime( 1471): Using default boot image
+12-08 20:21:01.402 I/AndroidRuntime( 1471): Leaving lock profiling enabled
+12-08 20:21:01.711 I/oid.setupwizar( 1086): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 29.837ms
+12-08 20:21:02.289 D/AndroidRuntime( 1471): Calling main entry com.android.commands.input.Input
+12-08 20:21:02.567 D/AndroidRuntime( 1471): Shutting down VM
+12-08 20:21:04.500 I/putmethod.lati( 1393): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 116.550ms
+12-08 20:21:04.605 I/gle.android.gm( 1416): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 36.495ms
+12-08 20:21:09.520 I/android.youtub( 2066): Waiting for a blocking GC ClassLinker
+12-08 20:21:09.531 I/android.youtub( 2066): WaitForGcToComplete blocked ClassLinker on ClassLinker for 10.211ms
+12-08 20:21:09.852 I/android.youtub( 2066): Waiting for a blocking GC ClassLinker
+12-08 20:21:09.901 I/android.youtub( 2066): WaitForGcToComplete blocked ClassLinker on ClassLinker for 48.986ms
+12-08 20:21:19.354 I/.apps.messagin( 2803): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 150.411ms
+12-08 20:21:25.149 I/droid.apps.doc( 3305): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 74.352ms
+12-08 20:21:25.217 D/AndroidRuntime( 3731): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-08 20:21:25.219 I/AndroidRuntime( 3731): Using default boot image
+12-08 20:21:25.219 I/AndroidRuntime( 3731): Leaving lock profiling enabled
+12-08 20:21:25.333 D/AndroidRuntime( 3731): Calling main entry com.android.commands.input.Input
+12-08 20:21:25.347 D/AndroidRuntime( 3731): Shutting down VM
+12-08 20:21:25.361 I/AndroidRuntime( 3731): NOTE: attach of thread 'Binder:3731_2' failed
+12-08 20:21:28.997 V/BackupManagerService(  493): [UserID:0] restoreAtInstall pkg=app.lumatv.mx token=1 restoreSet=0
+12-08 20:21:29.029 I/MediaProvider( 1651): Invalidating LocalCallingIdentity cache for package app.lumatv.mx. Reason: package android.intent.action.PACKAGE_ADDED
+12-08 20:21:29.036 I/GsaVoiceInteractionSrv( 1701): O received Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) }
+12-08 20:21:29.059 D/AvrcpMediaPlayerList(  690): Name of package changed: app.lumatv.mx
+12-08 20:21:29.119 I/ActivityTaskManager(  493): START u0 {flg=0x10000000 cmp=app.lumatv.mx/.movil.MainActivity} from uid 2000
+12-08 20:21:29.138 W/GCM     ( 1132): Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-08 20:21:29.139 W/GCM     ( 1132): Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-08 20:21:29.264 I/ChromeSync( 1416): [Sync,SyncIntentOperation] Handling the intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 cmp=com.google.android.gms/.chimera.GmsIntentOperationService (has extras) }.
+12-08 20:21:29.319 I/FontsPackageChangeOp( 1416): Package app.lumatv.mx has no metadata
+12-08 20:21:29.323 I/app.lumatv.mx( 3918): Late-enabling -Xcheck:jni
+12-08 20:21:29.330 I/app.lumatv.mx( 3918): Unquickening 12 vdex files!
+12-08 20:21:29.331 W/app.lumatv.mx( 3918): Unexpected CPU variant for X86 using defaults: x86_64
+12-08 20:21:29.363 I/ActivityManager(  493): Start proc 3918:app.lumatv.mx/u0a167 for pre-top-activity {app.lumatv.mx/app.lumatv.mx.movil.MainActivity}
+12-08 20:21:29.413 I/ChromeSync( 1416): [Persistence,AffiliationManager] One of affiliation or grouping data for android://jx0tVSlyCCIasP1XIxcAz0X3iuSP16UmQAeTIH7vJ_S6wW0gGGhtjjvT2huVUtoBfZMiA843nAo1F3HMtENHtQ==@app.lumatv.mx/ was not found. Marking affiliation data as stale...
+12-08 20:21:29.708 I/TetheringManager( 3918): registerTetheringEventCallback:app.lumatv.mx
+12-08 20:21:29.712 D/ConnectivityService(  493): requestNetwork for uid/pid:10167/3918 NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ]
+12-08 20:21:29.713 D/WifiNetworkFactory(  493): got request NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] with score 60 and providerId 3
+12-08 20:21:29.713 D/UntrustedWifiNetworkFactory(  493): got request NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] with score 60 and providerId 3
+12-08 20:21:29.713 D/PhoneSwitcherNetworkRequstListener( 1027): got request NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] with score 60 and providerId 3
+12-08 20:21:30.941 V/SDL     ( 3918): Device: generic_x86_64_arm64
+12-08 20:21:30.941 V/SDL     ( 3918): Model: sdk_gphone_x86_64
+12-08 20:21:30.941 V/SDL     ( 3918): onCreate()
+12-08 20:21:31.054 V/SDL     ( 3918): nativeSetupJNI()
+12-08 20:21:31.057 V/SDL     ( 3918): AUDIO nativeSetupJNI()
+12-08 20:21:31.057 V/SDL     ( 3918): CONTROLLER nativeSetupJNI()
+12-08 20:21:31.072 V/SDL     ( 3918): onStart()
+12-08 20:21:31.073 V/SDL     ( 3918): onResume()
+12-08 20:21:31.081 W/app.lumatv.mx( 3918): Attempt to remove non-JNI local reference, dumping thread
+12-08 20:21:31.114 V/SDL     ( 3918): surfaceCreated()
+12-08 20:21:31.114 V/SDL     ( 3918): surfaceChanged()
+12-08 20:21:31.115 V/SDL     ( 3918): Window size: 1080x2400
+12-08 20:21:31.115 V/SDL     ( 3918): Device size: 1080x2400
+12-08 20:21:31.152 V/SDL     ( 3918): Running main function SDL_main from library /data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA==/lib/arm64/libmain.so
+12-08 20:21:31.155 V/SDL     ( 3918): nativeRunMain()
+12-08 20:21:31.575 V/SDL     ( 3918): setOrientation() requestedOrientation=13 width=1080 height=2400 resizable=true hint=LandscapeLeft LandscapeRight Portrait PortraitUpsideDown
+12-08 20:21:31.604 W/system_server(  493): Failed to determine oat file name for dex location /data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA==/base.apk: Dalvik cache directory does not exist
+12-08 20:21:31.604 D/ArtManagerInternalImpl(  493): /data/misc/iorapd/app.lumatv.mx/1003000/app.lumatv.mx.movil.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+12-08 20:21:31.606 I/ActivityTaskManager(  493): Displayed app.lumatv.mx/.movil.MainActivity: +2s484ms
+12-08 20:21:31.631 I/SDL/APP ( 3918): pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (1)
+12-08 20:21:31.639 I/Luma    ( 3918): INFO: pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (1)
+12-08 20:21:31.652 V/SDL     ( 3918): onWindowFocusChanged(): true
+12-08 20:21:31.652 V/SDL     ( 3918): nativeFocusChanged()
+12-08 20:21:31.702 I/Luma    ( 3918): [phone] layout 720x1600 for 1080x2400, bars 42 / 84
+12-08 20:21:31.782 I/Luma    ( 3918): [gfx] Google (Google Inc.) | Android Emulator OpenGL ES Translator (Google SwiftShader) | OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)
+12-08 20:21:32.118 F/libc    ( 3918): Fatal signal 4 (SIGILL), code -6 (SI_TKILL from pid -2103272992, uid 3210) in tid 4091 (SDLThread), pid 3918 (SDLActivity)
+12-08 20:21:32.165 F/DEBUG   ( 4096): *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-08 20:21:32.165 F/DEBUG   ( 4096): Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-08 20:21:32.165 F/DEBUG   ( 4096): Revision: '0'
+12-08 20:21:32.165 F/DEBUG   ( 4096): ABI: 'x86_64'
+12-08 20:21:32.165 F/DEBUG   ( 4096): Timestamp: 2026-12-08 20:21:32+0000
+12-08 20:21:32.165 F/DEBUG   ( 4096): pid: 3918, tid: 4091, name: SDLThread  >>> app.lumatv.mx <<<
+12-08 20:21:32.165 F/DEBUG   ( 4096): uid: 10167
+12-08 20:21:32.165 F/DEBUG   ( 4096): signal 4 (SIGILL), code -6 (SI_TKILL from pid -2103272992, uid 3210), fault addr --------
+12-08 20:21:32.165 F/DEBUG   ( 4096):     rax 0000000000000000  rbx 0000000000000000  rcx 0000000000000000  rdx 0000000000000000
+12-08 20:21:32.165 F/DEBUG   ( 4096):     r8  0000000000000000  r9  0000000000000000  r10 0000000000000000  r11 0000000000000000
+12-08 20:21:32.165 F/DEBUG   ( 4096):     r12 0000000000000000  r13 0000000000000000  r14 0000000000000000  r15 0000000000000000
+12-08 20:21:32.165 F/DEBUG   ( 4096):     rdi 0000000000000000  rsi 0000000000000000
+12-08 20:21:32.165 F/DEBUG   ( 4096):     rbp 0000000000000000  rsp 0000000000000000  rip 0000000000000000
+12-08 20:21:32.165 F/DEBUG   ( 4096): backtrace:
+12-08 20:21:32.166 F/DEBUG   ( 4096):       #00 pc 0000000000000000  <unknown>
+12-08 20:21:32.544 W/ActivityTaskManager(  493):   Force finishing activity app.lumatv.mx/.movil.MainActivity
+12-08 20:21:32.564 D/ConnectivityService(  493): ConnectivityService NetworkRequestInfo binderDied(NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ], android.os.BinderProxy@a38b8f5)
+12-08 20:21:32.640 D/ConnectivityService(  493): releasing NetworkRequest [ TRACK_DEFAULT id=30, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] (release request)
+12-08 20:21:32.640 W/InputDispatcher(  493): channel '37a71e2 app.lumatv.mx/app.lumatv.mx.movil.MainActivity (server)' ~ Consumer closed input channel or an error occurred.  events=0x9
+12-08 20:21:32.640 E/InputDispatcher(  493): channel '37a71e2 app.lumatv.mx/app.lumatv.mx.movil.MainActivity (server)' ~ Channel is unrecoverably broken and will be disposed!
+12-08 20:21:32.741 I/WindowManager(  493): WIN DEATH: Window{37a71e2 u0 app.lumatv.mx/app.lumatv.mx.movil.MainActivity}
+12-08 20:21:32.741 W/InputDispatcher(  493): Attempted to unregister already unregistered input channel '37a71e2 app.lumatv.mx/app.lumatv.mx.movil.MainActivity (server)'
+12-08 20:21:32.743 E/Layer   (  354): [Bounds for - app.lumatv.mx/app.lumatv.mx.movil.MainActivity#0] No local sync point found
+12-08 20:21:32.748 I/ActivityManager(  493): Process app.lumatv.mx (pid 3918) has died: fg  TOP 
+12-08 20:21:33.047 W/ActivityTaskManager(  493): Activity top resumed state loss timeout for ActivityRecord{103837e u0 app.lumatv.mx/.movil.MainActivity t-1 f}}
+12-08 20:21:33.628 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{b500727 com.google.android.gm/10135} BLOCKED
+12-08 20:21:34.045 I/droid.apps.map( 3880): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 37.492ms
+12-08 20:21:34.706 I/iorapd  (  423): Perfetto TraceBuffer saved to file: /data/misc/iorapd/app.lumatv.mx/1003000/app.lumatv.mx.movil.MainActivity/raw_traces/1796761294704931123.perfetto_trace.pb
+12-08 20:21:37.488 I/s.youtube.musi( 4105): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 108.536ms
+12-08 20:21:39.016 W/BroadcastQueue(  493): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.packageinstaller/com.android.packageinstaller.PackageInstalledReceiver
+12-08 20:21:39.016 W/BroadcastQueue(  493): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.gms/.games.chimera.GamesSystemBroadcastReceiverProxy
+12-08 20:21:39.016 W/BroadcastQueue(  493): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.gms/.gass.chimera.PackageChangeBroadcastReceiver
+12-08 20:21:39.016 W/BroadcastQueue(  493): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.gms/.chimera.GmsIntentOperationService$PersistentTrustedReceiver
+12-08 20:21:39.016 W/BroadcastQueue(  493): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.googlequicksearchbox/com.google.android.apps.gsa.googlequicksearchbox.GelStubAppWatcher
+12-08 20:21:39.016 W/BroadcastQueue(  493): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.ims/.receivers.RcsAutoStartReceiver
+12-08 20:21:39.707 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{fefd6db com.google.android.youtube/10147} BLOCKED
+12-08 20:21:39.707 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{4f76578 com.google.android.googlequicksearchbox/10123} BLOCKED
+12-08 20:21:39.707 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{b500727 com.google.android.gm/10135} BLOCKED
+12-08 20:21:39.707 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{110f451 com.google.android.setupwizard/10114} BLOCKED
+12-08 20:21:39.707 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{64ee4b6 com.google.android.apps.wellbeing/10113} BLOCKED
+12-08 20:21:39.707 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{fe21912 com.google.android.apps.maps/10140} BLOCKED
+12-08 20:21:39.708 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{40b05b7 com.google.android.videos/10143} BLOCKED
+12-08 20:21:39.708 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{d51eb85 com.google.android.projection.gearhead/10117} BLOCKED
+12-08 20:21:41.587 I/on.gearhead:ca( 4539): Waiting for a blocking GC ClassLinker
+12-08 20:21:44.242 I/droid.apps.map( 5088): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 42.881ms
+12-08 20:21:46.900 I/s.youtube.musi( 5258): WaitForGcToComplete blocked ProfileSaver on ClassLinker for 25.433ms
+12-08 20:21:55.362 I/PackageDexOptimizer(  493): Running dexopt (dexoptNeeded=1) on: /data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA==/base.apk pkg=app.lumatv.mx isa=x86_64 dexoptFlags=boot_complete,debuggable,public,enable_hidden_api_checks targetFilter=verify oatDir=/data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA==/oat classLoaderContext=PCL[]{}
+12-08 20:21:55.363 V/installd(  422): DexInv: --- BEGIN '/data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA==/base.apk' ---
+12-08 20:21:55.371 I/dex2oat32( 5494): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --debuggable --classpath-dir=/data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA== --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=boot
+12-08 20:21:55.585 V/installd(  422): DexInv: --- END '/data/app/~~wC76J8MWhbDI3XBM5w4fDA==/app.lumatv.mx-0nF40cMTlYJZWPLPYF4anA==/base.apk' (success) ---
+12-08 20:21:55.650 I/BackgroundDexOptService(  493): Pinning optimized code {android, app.lumatv.mx}
+12-08 20:21:55.650 D/IorapForwardingService(  493): onPackagesUpdated: app.lumatv.mx
+12-08 20:22:04.887 I/AppsFilter(  493): interaction: PackageSetting{6ca45e6 app.lumatv.mx/10167} -> PackageSetting{b500727 com.google.android.gm/10135} BLOCKED
