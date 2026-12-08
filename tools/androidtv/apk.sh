@@ -124,7 +124,7 @@ SRC=""; for f in "$OUTDIR/app-$MODE.apk" "$OUTDIR/app-$MODE-unsigned.apk"; do [ 
 L64=$(unzip -Z1 "$SRC" | sed -n 's#^lib/arm64-v8a/##p' | sort | tr '\n' ' '); L32=$(unzip -Z1 "$SRC" | sed -n 's#^lib/armeabi-v7a/##p' | sort | tr '\n' ' ')
 [ -n "$L64" ] && [ "$L64" = "$L32" ] || { echo "error: the APK's library sets differ: arm64-v8a [$L64] armeabi-v7a [$L32]" >&2; exit 1; }
 [ -z "$(unzip -Z1 "$SRC" | grep '^lib/' | grep -vE '^lib/(arm64-v8a|armeabi-v7a)/')" ] || { echo "error: the APK carries another processor's libraries" >&2; exit 1; }
-mkdir -p "$ROOT/dist"; rm -f "$ROOT/dist/stremio-origin-androidtv-"*"-$MODE.apk"
+mkdir -p "$ROOT/dist"; rm -f "$ROOT/dist/atv-luma-"*"-$MODE.apk"
 DEST="$ROOT/dist/atv-luma-$VERSION-$MODE.apk"; cp "$SRC" "$DEST"
 echo "APK: $DEST ($(ls -lh "$DEST" | awk '{print $5}')), both processors: $L64"
 # a release: the files as published, the versioned one (the in-app update reads its name and checksum) and the same file
