@@ -213,7 +213,14 @@ const char *plat_data_dir(void) { return dataDir; }
 /* the drawing surface's size is fixed by Java before SDL makes the surface (MainActivity.drawLines: 1280x720 on a box
    found weak, else 1920x1080); the window takes that size (main.c reads it back) */
 void plat_window_size(int *w, int *h, Uint32 *flags) { *w = 1920; *h = 1080; *flags = SDL_WINDOW_OPENGL | SDL_WINDOW_FULLSCREEN; }
-int plat_text_input(void) { return 0; }   /* a remote, no keyboard: the app draws its own */
+int plat_text_input(void) {
+  JNIEnv *e = atv_env(); static jmethodID m;
+  if (!m) m = atv_method(e, 0, "useSystemKeyboard", "()Z");
+  if (!m) return 0;
+  jboolean use = (*e)->CallStaticBooleanMethod(e, atv_class(e, 0), m);
+  if (!atv_check(e)) return 0;
+  return use ? 1 : 0;
+}
 const char *plat_device_name(void) { return devName; }
 static int meminfo(const char *key) { FILE *f = fopen("/proc/meminfo", "r"); if (!f) return -1; char l[160]; int v = -1; size_t kl = strlen(key);
   while (fgets(l, sizeof l, f)) if (!strncmp(l, key, kl)) { long kb = atol(l + kl); v = (int)(kb / 1024); break; } fclose(f); return v; }

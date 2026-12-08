@@ -418,6 +418,10 @@ int main(int argc, char **argv) {
     static int glCheck; extern void atv_call_int(const char *name, int v);
     if (glCheck) { glCheck = 0; if (!gfx_context_ok()) { fprintf(stderr, "[life] back in front: the GPU state was lost while away (this box drops it): the app starts again\n"); store_writes_wait(); store_flush(); fprintf(stderr, "[exit] restarting for the lost GPU state\n"); SDL_Delay(60); /* (an orderly end: never a kill report; the log's thread given time to write it before the process ends) */ if (atvStartMark[0]) { remove(atvStartMark); remove(atvStartMarkJ); } atv_call_int("restartApp", 0); } }
 #endif
+#ifdef SB_ANDROIDTV
+    static SDL_FingerID activeFinger = -1;
+    static int fingerPressed = 0;
+#endif
     while (SDL_PollEvent(&e)) {
 #ifdef SB_ANDROIDTV
       if (e.type == SDL_WINDOWEVENT || (e.type >= SDL_APP_TERMINATING && e.type <= SDL_APP_DIDENTERFOREGROUND) || e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET) gfx_still_reset(); /* (the surface may have lost its frame: the next is drawn) */
@@ -450,6 +454,25 @@ int main(int argc, char **argv) {
       else if (e.type == SDL_MOUSEMOTION) { if (e.motion.x || e.motion.y) app_pointer_move(e.motion.x * SB_W / w, e.motion.y * SB_H / h); }
       else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { if (e.button.button == SDL_BUTTON_LEFT) app_pointer_button(e.type == SDL_MOUSEBUTTONDOWN, e.button.x * SB_W / w, e.button.y * SB_H / h); }
       else if (e.type == SDL_MOUSEWHEEL) app_pointer_wheel((float)e.wheel.x, (float)e.wheel.y);
+#ifdef SB_ANDROIDTV
+      /* Android's SDL surface reports touchscreen gestures as normalized finger events.
+         The TV UI already routes pointer events to the same controls, so a primary finger
+         can use that path without changing remote navigation or playback. */
+      else if (e.type == SDL_FINGERDOWN) {
+        if (!fingerPressed) {
+          activeFinger = e.tfinger.fingerId; fingerPressed = 1;
+          float x = e.tfinger.x * SB_W, y = e.tfinger.y * SB_H;
+          app_pointer_move(x, y); app_pointer_button(1, x, y);
+        }
+      }
+      else if (e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP) {
+        if (fingerPressed && e.tfinger.fingerId == activeFinger) {
+          float x = e.tfinger.x * SB_W, y = e.tfinger.y * SB_H;
+          app_pointer_move(x, y);
+          if (e.type == SDL_FINGERUP) { app_pointer_button(0, x, y); fingerPressed = 0; activeFinger = -1; }
+        }
+      }
+#endif
       else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
 #ifdef SB_ANDROIDTV
         if (atvLow.fbo) continue; /* the 1280x720 picture keeps its size; only the copy follows the screen */
