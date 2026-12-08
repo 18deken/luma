@@ -272,6 +272,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
       - uses: actions/download-artifact@v4
         with:
           name: luma-apks
@@ -283,13 +286,14 @@ jobs:
       - name: Phone on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: 30
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash -c 'mkdir -p shots; adb install -r "$(ls apks/luma-movil-*-arm64-v8a.apk | head -1)"; adb shell monkey -p app.lumatv.mx -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6; adb exec-out screencap -p > shots/01-inicio.png; sleep 20; adb exec-out screencap -p > shots/02-vertical.png; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 8; adb exec-out screencap -p > shots/03-horizontal.png; adb shell settings put system user_rotation 0; sleep 6; adb exec-out screencap -p > shots/04-vertical.png; adb logcat -d -t 400 > shots/logcat.txt; true'
+          script: bash .github/capturas.sh
       - name: Push the pictures to the "capturas" branch
         run: |
           set -e
