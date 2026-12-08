@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The formatting is rough and I'm not going to bother. Pull requests that fix it are welcome; complaints without one help neither me nor the end user.
-# Builds the Stremio Origin Android TV APK into dist/: ONE APK holding both library sets (64-bit arm64-v8a and 32-bit
+# Builds the Luma Android TV APK into dist/: ONE APK holding both library sets (64-bit arm64-v8a and 32-bit
 # armeabi-v7a); Android installs the one the device runs.
 # Usage: tools/androidtv/apk.sh [debug|release]   (after tools/build.sh atv-arm64 AND tools/build.sh atv-armv7: one target
 # per run of build.sh; the APK carries both, and stops when either is older than the code)
@@ -107,7 +107,7 @@ if [ "$MODE" = release ] && [ ! -f "$PROPS" ]; then
   STORE="$KEYS/tv.jks"
   PASS="$(openssl rand -hex 12)"   # 24 characters
   "$JDK/bin/keytool" -genkeypair -keystore "$STORE" -storepass "$PASS" -keypass "$PASS" \
-    -alias tv -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Stremio Origin"
+    -alias tv -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Luma"
   ( umask 077
     printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=tv\nkeyPassword=%s\n' \
       "$STORE" "$PASS" "$PASS" > "$PROPS" )
@@ -137,9 +137,9 @@ SRC=""; for f in "$OUTDIR/app-$MODE.apk" "$OUTDIR/app-$MODE-unsigned.apk"; do [ 
 L64=$(unzip -Z1 "$SRC" | sed -n 's#^lib/arm64-v8a/##p' | sort | tr '\n' ' '); L32=$(unzip -Z1 "$SRC" | sed -n 's#^lib/armeabi-v7a/##p' | sort | tr '\n' ' ')
 [ -n "$L64" ] && [ "$L64" = "$L32" ] || { echo "error: the APK's library sets differ: arm64-v8a [$L64] armeabi-v7a [$L32]" >&2; exit 1; }
 [ -z "$(unzip -Z1 "$SRC" | grep '^lib/' | grep -vE '^lib/(arm64-v8a|armeabi-v7a)/')" ] || { echo "error: the APK carries another processor's libraries" >&2; exit 1; }
-mkdir -p "$ROOT/dist"; rm -f "$ROOT/dist/stremio-origin-androidtv-"*"-$MODE.apk"
-DEST="$ROOT/dist/stremio-origin-androidtv-$VERSION-$MODE.apk"; cp "$SRC" "$DEST"
+mkdir -p "$ROOT/dist"; rm -f "$ROOT/dist/luma-tv-"*"-$MODE.apk"
+DEST="$ROOT/dist/luma-tv-$VERSION-$MODE.apk"; cp "$SRC" "$DEST"
 echo "APK: $DEST ($(ls -lh "$DEST" | awk '{print $5}')), both processors: $L64"
 # a release: the files as published, the versioned one (the in-app update reads its name and checksum) and the same file
-# under a name that never changes (releases/latest/download/stremio-origin-androidtv.apk: the Downloader code's address)
-if [ "$MODE" = release ]; then P="$ROOT/dist/universal-$VERSION"; mkdir -p "$P"; cp "$DEST" "$P/stremio-origin-androidtv-$VERSION.apk"; cp "$DEST" "$P/stremio-origin-androidtv.apk"; echo "to publish: $P/stremio-origin-androidtv-$VERSION.apk and $P/stremio-origin-androidtv.apk (the same file)"; fi
+# under a name that never changes (releases/latest/download/luma-tv.apk: the Downloader code's address)
+if [ "$MODE" = release ]; then P="$ROOT/dist/universal-$VERSION"; mkdir -p "$P"; cp "$DEST" "$P/luma-tv-$VERSION.apk"; cp "$DEST" "$P/luma-tv.apk"; echo "to publish: $P/luma-tv-$VERSION.apk and $P/luma-tv.apk (the same file)"; fi

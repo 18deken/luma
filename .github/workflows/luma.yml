@@ -1,0 +1,307 @@
+# Luma: builds the two APKs on every push, and publishes them only when asked.
+#
+#   Luma TV     luma-tv-<version>.apk                     one APK for every Android TV (32 and 64-bit)
+#   Luma Móvil  luma-movil-<version>-arm64-v8a.apk        phones and tablets (nearly all since 2017)
+#               luma-movil-<version>-armeabi-v7a.apk      older 32-bit phones
+# Both are app.lumatv.mx, signed with the same fixed key, so every version installs over the one before.
+#
+# Test builds: every push. The APKs are attached to the run ("luma-apks"), numbered as the last published version.
+# Publish: Actions > Luma APKs > Run workflow > "Publicar" ticked. The version goes up by one by itself
+#   (1.3.0, 1.3.1, 1.3.2...; the first two numbers come from pkg/appinfo.json), a release v<version> is made with the
+#   three APKs, and the installed apps offer the update.
+# Screenshots: "Capturas" ticked (or any publish): the phone APK on an emulator, pictures pushed to the branch
+#   "capturas" (capturas/<run>/*.png).
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   LUMA_SIGNING_PASSWORD   opens .github/signing/luma-signing.p12.enc, the fixed signing key (required to publish)
+#   TMDB_API_KEY, TRAKT_CLIENT_ID   optional: the built-in keys (without them each user enters their own)
+name: Luma APKs
+
+on:
+  push:
+    branches-ignore: ['capturas']
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar una versión nueva (sube el número y crea el release)'
+        type: boolean
+        default: false
+      capturas:
+        description: 'Tomar capturas en un celular virtual'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: luma-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+env:
+  NDK_VERSION: 27.2.12479018
+  SDL_VERSION: 2.30.12
+  MBEDTLS_VERSION: 3.6.2
+  CURL_VERSION: 8.11.1
+
+jobs:
+  apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLICAR: ${{ github.event_name == 'workflow_dispatch' && inputs.publicar }}
+        run: |
+          BASE=$(python3 -c 'import json; print(json.load(open("pkg/appinfo.json"))["version"])')
+          TRAIN=$(echo "$BASE" | cut -d. -f1-2)
+          LAST=$(gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName -q '.[].tagName' 2>/dev/null | sed -n "s/^v\(${TRAIN//./\\.}\.[0-9]*\)$/\1/p" | sort -V | tail -1)
+          if [ "$PUBLICAR" = true ]; then
+            if [ -z "$LAST" ]; then V="$BASE"; else V="$TRAIN.$(( ${LAST##*.} + 1 ))"; fi
+          else
+            V="${LAST:-$BASE}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"; echo "SB_VERSION=$V" >> "$GITHUB_ENV"; echo "PUBLICAR=$PUBLICAR" >> "$GITHUB_ENV"
+          echo "Version: $V (last published: ${LAST:-none}; publish: $PUBLICAR)"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Tools (NDK, Ninja)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build >/dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+          echo "NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ORIGIN_BUILD=$HOME/origin-build" >> "$GITHUB_ENV"
+
+      # ---- native parts shared by both apps (each cached once made) ----
+      - name: Cache native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/atv-arm64-v8a/deps
+            build/atv-armeabi-v7a/deps
+          key: deps-${{ env.NDK_VERSION }}-sdl${{ env.SDL_VERSION }}-mbedtls${{ env.MBEDTLS_VERSION }}-curl${{ env.CURL_VERSION }}-${{ hashFiles('tools/androidtv/build-deps.sh') }}
+
+      - name: Native dependencies (SDL2, mbedTLS, curl)
+        run: |
+          set -e
+          if [ -f build/atv-arm64-v8a/deps/lib/libSDL2.so ] && [ -f build/atv-armeabi-v7a/deps/lib/libSDL2.so ]; then echo cached; exit 0; fi
+          mkdir -p "$ORIGIN_BUILD/src" "$ORIGIN_BUILD/mac"
+          curl -fsSL -o "$ORIGIN_BUILD/src/mbedtls-$MBEDTLS_VERSION.tar.bz2" "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-$MBEDTLS_VERSION/mbedtls-$MBEDTLS_VERSION.tar.bz2"
+          curl -fsSL -o "$ORIGIN_BUILD/src/curl-$CURL_VERSION.tar.xz" "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
+          curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz" | tar xz -C "$ORIGIN_BUILD/mac"
+          tools/androidtv/build-deps.sh arm64-v8a
+          tools/androidtv/build-deps.sh armeabi-v7a
+
+      - name: Cache the torrent engine
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/atv-arm64-v8a/libsbengine.so
+            build/atv-armeabi-v7a/libsbengine.so
+          key: engine-${{ env.NDK_VERSION }}-${{ hashFiles('tools/build-engine.sh', 'tools/engine/**', 'src/core/sbengine.h') }}
+
+      - name: Torrent engine (libtorrent)
+        run: |
+          for t in arm64:arm64-v8a armv7:armeabi-v7a; do
+            [ -f "build/atv-${t#*:}/libsbengine.so" ] && { echo "cached ${t#*:}"; continue; }
+            ENGINE_JOBS=$(nproc) tools/build-engine.sh "atv-${t%%:*}"
+          done
+
+      - name: Cache the phone's torrent engine
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/phone-arm64-v8a/libsbengine.so
+            build/phone-armeabi-v7a/libsbengine.so
+          key: engine-movil-${{ env.NDK_VERSION }}-${{ hashFiles('tools/build-engine.sh', 'movil/tools/engine/**', 'movil/src/core/sbengine.h') }}
+
+      - name: Torrent engine (phone: its own interface, with downloads)
+        run: |
+          for t in arm64:arm64-v8a armv7:armeabi-v7a; do
+            [ -f "build/phone-${t#*:}/libsbengine.so" ] && { echo "cached ${t#*:}"; continue; }
+            ENGINE_JOBS=$(nproc) ENGINE_WORK="$ORIGIN_BUILD/engine-movil" ENGINE_DEPS="$ORIGIN_BUILD/engine/deps" ENGINE_DIR="$PWD/movil/tools/engine" ENGINE_INC="$PWD/movil/src" ENGINE_OUT="$PWD/build/phone-${t#*:}/libsbengine.so" tools/build-engine.sh "atv-${t%%:*}"
+          done
+
+      - name: Cache the converter and the previews
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/atv-arm64-v8a/libsbdts.so
+            build/atv-armeabi-v7a/libsbdts.so
+            build/atv-prev
+          key: ffmpeg-${{ env.NDK_VERSION }}-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/androidtv/build-prev.sh', 'tools/dts/**', 'tools/dovi/**') }}
+
+      - name: Converter (Dolby Vision, picture subtitles) and seek previews
+        run: |
+          set -e
+          if [ -f build/atv-arm64-v8a/libsbdts.so ] && [ -f build/atv-armeabi-v7a/libsbdts.so ] && [ -f build/atv-prev/arm64-v8a/libsbprev.so ] && [ -f build/atv-prev/armeabi-v7a/libsbprev.so ]; then echo cached; exit 0; fi
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          NB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NB/aarch64-linux-android21-clang" AR_aarch64_linux_android="$NB/llvm-ar"
+          export CC_armv7_linux_androideabi="$NB/armv7a-linux-androideabi21-clang" AR_armv7_linux_androideabi="$NB/llvm-ar"
+          export FFMPEG_JOBS=$(nproc)
+          mkdir -p "$ORIGIN_BUILD/src"
+          tools/build-ffmpeg.sh atv-arm64
+          tools/build-ffmpeg.sh atv-armv7
+          tools/androidtv/build-prev.sh
+
+      - name: Cache the download engine (phone)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/phone-arm64-v8a/libsbdl.so
+            build/phone-armeabi-v7a/libsbdl.so
+          key: gopeed-${{ env.NDK_VERSION }}-${{ hashFiles('tools/gopeed/**', 'movil/src/phone/sbdl.h') }}
+
+      - name: Download engine (Gopeed, phone)
+        run: |
+          if [ -f build/phone-arm64-v8a/libsbdl.so ] && [ -f build/phone-armeabi-v7a/libsbdl.so ]; then echo cached; exit 0; fi
+          GO="$(command -v go)" tools/gopeed/build.sh android-arm64
+          GO="$(command -v go)" tools/gopeed/build.sh android-armv7
+
+      - name: Built-in keys
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+        run: |
+          mkdir -p "$ORIGIN_BUILD"
+          { [ -n "$TMDB_API_KEY" ] && echo "TMDB_API_KEY=$TMDB_API_KEY"; [ -n "$TRAKT_CLIENT_ID" ] && echo "TRAKT_CLIENT_ID=$TRAKT_CLIENT_ID"; true; } > "$ORIGIN_BUILD/keys.env"
+
+      # ---- the two apps ----
+      - name: Luma TV (native)
+        run: |
+          tools/build.sh atv-arm64
+          tools/build.sh atv-armv7
+
+      - name: Luma Móvil (native)
+        run: |
+          set -e
+          for ABI in arm64-v8a armeabi-v7a; do
+            mkdir -p build/phone-$ABI; rm -rf build/phone-$ABI/deps; cp -r build/atv-$ABI/deps build/phone-$ABI/deps   # (the TV's SDL2 and curl: the same build, 16 KB pages too)
+            tools/phone/build.sh $ABI
+          done
+
+      - name: Signing key
+        env:
+          LUMA_SIGNING_PASSWORD: ${{ secrets.LUMA_SIGNING_PASSWORD }}
+        run: |
+          K="$HOME/origin-build/android/keys"; mkdir -p "$K"
+          if [ -n "$LUMA_SIGNING_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in .github/signing/luma-signing.p12.enc -out "$K/luma.p12" -pass env:LUMA_SIGNING_PASSWORD
+            for n in tv phone; do printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=luma\nkeyPassword=%s\n' "$K/luma.p12" "$LUMA_SIGNING_PASSWORD" "$LUMA_SIGNING_PASSWORD" > "$K/$n.properties"; done
+            echo "MODE=release" >> "$GITHUB_ENV"; echo "Signed with Luma's fixed key"
+          else
+            if [ "$PUBLICAR" = true ]; then echo "::error::Falta el secreto LUMA_SIGNING_PASSWORD: sin la llave fija no se publica (las versiones no se instalarían encima)."; exit 1; fi
+            echo "::warning::Sin LUMA_SIGNING_PASSWORD: APKs de prueba firmados con una llave temporal (no se instalan encima de los publicados)."
+            echo "MODE=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Temporary debug key (no secret)
+        if: env.MODE == 'debug'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: APKs
+        run: |
+          set -e
+          TASK=assemble$(echo "${MODE:0:1}" | tr a-z A-Z)${MODE:1}
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" | tee androidtv/local.properties > android-phone/local.properties
+          for ABI in arm64-v8a armeabi-v7a; do
+            J=androidtv/app/src/main/jniLibs/$ABI; mkdir -p "$J"; rm -f "$J"/*.so
+            cp build/atv-$ABI/deps/lib/libSDL2.so build/atv-$ABI/deps/lib/libcurl.so build/atv-$ABI/libmain.so build/atv-$ABI/libsbengine.so build/atv-$ABI/libsbdts.so build/atv-prev/$ABI/libsbprev.so "$J/"
+            J=android-phone/app/src/main/jniLibs/$ABI; mkdir -p "$J"; rm -f "$J"/*.so
+            cp build/phone-$ABI/deps/lib/libSDL2.so build/phone-$ABI/deps/lib/libcurl.so build/phone-$ABI/libmain.so build/phone-$ABI/libsbengine.so build/phone-$ABI/libsbdl.so build/atv-prev/$ABI/libsbprev.so "$J/"
+          done
+          gradle -p androidtv "$TASK" --console=plain
+          gradle -p android-phone "$TASK" --console=plain
+          V="$SB_VERSION"; S=""; [ "$PUBLICAR" = true ] || S="-${GITHUB_SHA::7}$([ "$MODE" = debug ] && echo -prueba || true)"
+          mkdir -p dist
+          cp "$(ls androidtv/app/build/outputs/apk/$MODE/*.apk | head -1)" "dist/luma-tv-$V$S.apk"
+          for ABI in arm64-v8a armeabi-v7a; do cp "$(ls android-phone/app/build/outputs/apk/$MODE/*-$ABI-$MODE*.apk | head -1)" "dist/luma-movil-$V$S-$ABI.apk"; done
+          if [ "$PUBLICAR" = true ]; then mkdir -p dist/fixed; cp "dist/luma-tv-$V.apk" dist/fixed/luma-tv.apk; cp "dist/luma-movil-$V-arm64-v8a.apk" dist/fixed/luma-movil.apk; fi   # (fixed names: releases/latest/download/luma-tv.apk always gives the newest)
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luma-apks
+          path: dist/*.apk
+
+      - name: Publish v${{ steps.ver.outputs.version }}
+        if: env.PUBLICAR == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Luma ${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          make_latest: 'true'
+          body: |
+            **Luma ${{ steps.ver.outputs.version }}**
+
+            - Android TV: `luma-tv-${{ steps.ver.outputs.version }}.apk`
+            - Celular y tablet: `luma-movil-${{ steps.ver.outputs.version }}-arm64-v8a.apk` (casi todos) o `-armeabi-v7a.apk` (equipos de 32 bits antiguos)
+
+            Se instala encima de la versión anterior. Las apps ya instaladas avisan de esta actualización.
+          files: |
+            dist/*.apk
+            dist/fixed/*.apk
+
+  capturas:
+    needs: apks
+    if: github.event_name == 'workflow_dispatch' && (inputs.capturas || inputs.publicar)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: luma-apks
+          path: apks
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Phone on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash -c 'mkdir -p shots; adb install -r "$(ls apks/luma-movil-*-arm64-v8a.apk | head -1)"; adb shell monkey -p app.lumatv.mx -c android.intent.category.LAUNCHER 1 >/dev/null; sleep 6; adb exec-out screencap -p > shots/01-inicio.png; sleep 20; adb exec-out screencap -p > shots/02-vertical.png; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 8; adb exec-out screencap -p > shots/03-horizontal.png; adb shell settings put system user_rotation 0; sleep 6; adb exec-out screencap -p > shots/04-vertical.png; adb logcat -d -t 400 > shots/logcat.txt; true'
+      - name: Push the pictures to the "capturas" branch
+        run: |
+          set -e
+          D="capturas/${{ github.run_number }}"
+          git init -q repo && cd repo
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin capturas 2>/dev/null; then git checkout -q -b capturas FETCH_HEAD; else git checkout -q --orphan capturas; fi
+          mkdir -p "$D" && cp ../shots/* "$D/"
+          git add -A && git -c user.name="Luma CI" -c user.email="ci@users.noreply.github.com" commit -q -m "Capturas ${{ github.run_number }} (v${{ needs.apks.outputs.version }})"
+          git push -q origin capturas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: luma-capturas
+          path: shots

@@ -1,4 +1,4 @@
-# launcher_art.py <assets dir> <out dir>: the webOS launcher's pictures for Stremio Origin from the app's own art (the
+# launcher_art.py <assets dir> <out dir>: the webOS launcher's pictures for Luma from the app's own art (the
 # logo: its play mark with ORIGIN under it): bgImage.png (1920x1080: the splash backdrop, the logo centred, as store
 # apps' launcher images) and imageForRecents.png (400x350, transparent: the logo, as the recents tile shows it)
 import sys

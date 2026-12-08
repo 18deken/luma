@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luma · Lector de registros</title>
+<style>
+  :root { --bg:#0b0b0c; --card:#17171a; --line:#2a2a30; --txt:#ececf0; --dim:#9a9aa6; --gold:#f0c766; --gold2:#c98a1e; --err:#ff7b72; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 26px; margin: 0 0 4px; color: var(--gold); letter-spacing: .5px; }
+  p.sub { margin: 0 0 22px; color: var(--dim); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  .hint { color: var(--dim); font-size: 14px; margin: 4px 0 0; }
+  input, textarea { width:100%; background:#0f0f12; color:var(--txt); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; }
+  textarea { min-height: 90px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  input.code { text-transform: uppercase; font-size: 22px; letter-spacing: 6px; max-width: 200px; font-family: ui-monospace, Menlo, monospace; }
+  .row { display:flex; gap:10px; flex-wrap: wrap; align-items:center; margin-top:10px; }
+  button { background: linear-gradient(135deg, var(--gold), var(--gold2)); color:#1a1405; border:0; border-radius:10px; padding:10px 18px; font:inherit; font-weight:700; cursor:pointer; }
+  button.ghost { background: transparent; color: var(--txt); border:1px solid var(--line); font-weight:600; }
+  #status { margin: 10px 0 0; color: var(--dim); white-space: pre-wrap; }
+  #status.err { color: var(--err); }
+  pre#out { white-space: pre-wrap; word-break: break-word; background:#0f0f12; border:1px solid var(--line); border-radius:10px; padding:12px; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; max-height: 70vh; overflow:auto; display:none; }
+  details summary { cursor:pointer; color: var(--dim); }
+</style>
+</head>
+<body>
+<main>
+  <h1>LUMA · Registros</h1>
+  <p class="sub">Abre los registros que un usuario compartió desde Ajustes → Compartir registros. Todo se descifra aquí, en tu navegador: tu llave privada no sale de este equipo.</p>
+
+  <div class="card">
+    <label for="key">Tu llave privada (logs-private.pem)</label>
+    <textarea id="key" placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----" spellcheck="false"></textarea>
+    <div class="row">
+      <input type="file" id="keyfile" accept=".pem,.txt" style="max-width:280px">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0"><input type="checkbox" id="remember" style="width:auto"> Recordar en este navegador</label>
+    </div>
+    <p class="hint">Es la llave que recibiste al configurar Luma. Guárdala bien: sin ella no se pueden abrir los registros.</p>
+  </div>
+
+  <div class="card">
+    <label for="code">Código que te pasó el usuario</label>
+    <div class="row" style="margin-top:0">
+      <input id="code" class="code" maxlength="4" placeholder="AB7K" autocomplete="off">
+      <button id="go">Abrir registro</button>
+    </div>
+    <p class="hint">Se busca en los últimos 8 días. Si no lo encuentra, abre la página del registro y pega su texto abajo.</p>
+    <details style="margin-top:10px">
+      <summary>Pegar el texto del registro a mano</summary>
+      <textarea id="manual" placeholder="El texto largo (base64) que aparece en la página telegra.ph/sbl-CODIGO-MM-DD" spellcheck="false" style="margin-top:8px"></textarea>
+      <div class="row"><button class="ghost" id="openManual">Descifrar el texto pegado</button></div>
+    </details>
+    <div id="status"></div>
+  </div>
+
+  <div class="row" style="margin:0 0 8px"><button class="ghost" id="copy" style="display:none">Copiar</button><button class="ghost" id="save" style="display:none">Descargar .txt</button></div>
+  <pre id="out"></pre>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const LABEL = "stremioorigin-logs-v1"; // the app's sealing label (src/core/logseal.c): it must match, it is never shown to anyone
+
+function setStatus(msg, err) { const s = $("status"); s.textContent = msg; s.className = err ? "err" : ""; }
+function b64ToBytes(s) { const t = atob(s.replace(/[^A-Za-z0-9+/=]/g, "")); const u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; }
+function pemToBytes(pem) { return b64ToBytes(pem.replace(/-----[^-]+-----/g, "")); }
+function concat(...parts) { let n = 0; for (const p of parts) n += p.length; const o = new Uint8Array(n); let k = 0; for (const p of parts) { o.set(p, k); k += p.length; } return o; }
+
+async function importKey(pem) {
+  return crypto.subtle.importKey("pkcs8", pemToBytes(pem), { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+}
+async function gunzip(bytes) {
+  const ds = new DecompressionStream("gzip"); const w = ds.writable.getWriter(); w.write(bytes); w.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+// SBL3 | one-time key (65) | iv (12) | tag (16) | AES-256-GCM(gzip(text)); key = sha256(LABEL|code|eph|shared), AAD = "SBL3|code"
+async function openSealed(b64, code, priv) {
+  const d = b64ToBytes(b64.trim());
+  if (d.length < 97 || String.fromCharCode(...d.slice(0, 4)) !== "SBL3") throw new Error("No parece un registro de Luma (formato desconocido).");
+  const eph = d.slice(4, 69), iv = d.slice(69, 81), tag = d.slice(81, 97), ct = d.slice(97);
+  const pub = await crypto.subtle.importKey("raw", eph, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256));
+  const enc = new TextEncoder();
+  const km = concat(enc.encode(LABEL + "|" + code + "|"), eph, shared);
+  const key = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", km), "AES-GCM", false, ["decrypt"]);
+  let gz;
+  try { gz = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: enc.encode("SBL3|" + code), tagLength: 128 }, key, concat(ct, tag))); }
+  catch (e) { throw new Error("No se pudo descifrar: la llave no corresponde a este registro o el código es otro."); }
+  return new TextDecoder().decode(await gunzip(gz));
+}
+
+async function findPage(code) {
+  const now = new Date();
+  for (let back = 0; back < 8; back++) {
+    const t = new Date(now.getTime() - back * 86400000);
+    const md = String(t.getUTCMonth() + 1).padStart(2, "0") + "-" + String(t.getUTCDate()).padStart(2, "0");
+    for (let n = 1; n <= 4; n++) {
+      const path = "sbl-" + code + "-" + md + (n > 1 ? "-" + n : "");
+      setStatus("Buscando " + path + " …");
+      try {
+        const r = await fetch("https://api.telegra.ph/getPage/" + path + "?return_content=true");
+        const j = await r.json();
+        if (!j.ok) break; // no page by that name: the next day
+        const c = j.result && j.result.content && j.result.content[0];
+        const text = c && c.children && c.children[0];
+        if (typeof text === "string" && text.length > 100) return { path, text };
+      } catch (e) { throw new Error("No se pudo consultar telegra.ph desde aquí (" + e.message + "). Usa la opción de pegar el texto a mano."); }
+    }
+  }
+  throw new Error("No encontré un registro con ese código en los últimos 8 días.");
+}
+
+function show(text, name) {
+  const o = $("out"); o.textContent = text; o.style.display = "block";
+  $("copy").style.display = $("save").style.display = "inline-block";
+  $("copy").onclick = () => navigator.clipboard.writeText(text).then(() => setStatus("Copiado."));
+  $("save").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = (name || "luma-registro") + ".txt"; a.click(); };
+}
+async function getPriv() {
+  const pem = $("key").value.trim(); if (!pem) throw new Error("Pega o carga tu llave privada primero.");
+  try { if ($("remember").checked) localStorage.setItem("lumaLogsKey", pem); else localStorage.removeItem("lumaLogsKey"); } catch (e) {}
+  try { return await importKey(pem); } catch (e) { throw new Error("La llave privada no es válida (se espera un PEM 'PRIVATE KEY')."); }
+}
+function getCode() { const c = $("code").value.trim().toUpperCase(); if (!/^[A-Z0-9]{4}$/.test(c)) throw new Error("El código tiene 4 caracteres."); return c; }
+
+$("go").onclick = async () => {
+  try { const priv = await getPriv(), code = getCode(); const p = await findPage(code); const t = await openSealed(p.text, code, priv); setStatus("Listo: " + p.path); show(t, p.path); }
+  catch (e) { setStatus(e.message, true); }
+};
+$("openManual").onclick = async () => {
+  try { const priv = await getPriv(), code = getCode(); const t = await openSealed($("manual").value, code, priv); setStatus("Listo."); show(t, "sbl-" + code); }
+  catch (e) { setStatus(e.message, true); }
+};
+$("keyfile").onchange = async (ev) => { const f = ev.target.files[0]; if (f) $("key").value = (await f.text()).trim(); };
+try { const k = localStorage.getItem("lumaLogsKey"); if (k) { $("key").value = k; $("remember").checked = true; } } catch (e) {}
+if (typeof module !== "undefined") module.exports = { openSealed, importKey };
+</script>
+</body>
+</html>

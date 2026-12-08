@@ -14,13 +14,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ORIGIN_BUILD="${ORIGIN_BUILD:-$HOME/origin-build}"   # the private build folder outside the repo: toolchain, SDK, sources, keys
 OBREAL="$(cd "$ORIGIN_BUILD" 2>/dev/null && pwd -P || echo "$ORIGIN_BUILD")"   # (the build folder may be a link: compilers record its real path)
 TARGET="${1:-webos}"
+ED="${ENGINE_DIR:-$ROOT/tools/engine}"   # (Luma: the phone app builds its own engine, movil/tools/engine, with movil/src's interface)
+EI="${ENGINE_INC:-$ROOT/src}"
 W="${ENGINE_WORK:-$ORIGIN_BUILD/engine}"; mkdir -p "$W"
 ZIG="${ZIG:-$ORIGIN_BUILD/zig-aarch64-macos-0.17.0/zig}"
 COMMIT=99a1860
 SRC="$W/src"
 if [ ! -d "$SRC/.git" ]; then git clone -q https://github.com/NuvioMedia/nuvio-engine "$SRC"; fi
 git -C "$SRC" checkout -q "$COMMIT"; git -C "$SRC" reset -q --hard "$COMMIT"; git -C "$SRC" clean -qfd -- src include tests cmake
-git -C "$SRC" apply --whitespace=nowarn "$ROOT/tools/engine/engine.patch"
+git -C "$SRC" apply --whitespace=nowarn "$ED/engine.patch"
 DEPS="${ENGINE_DEPS:-$W/deps}"; mkdir -p "$DEPS"
 if [ ! -f "$DEPS/nuvio_boost-src/boost/version.hpp" ]; then
   curl -fsSL -o "$DEPS/boost.tar.bz2" https://archives.boost.io/release/1.86.0/source/boost_1_86_0.tar.bz2
@@ -35,8 +37,8 @@ fi
 case "$TARGET" in
   webos) ZT="-target arm-linux-gnueabi.${GLIBC:-2.17} -mcpu=cortex_a9-neon -mfloat-abi=softfp"; OUT="$ROOT/build/webos/libsbengine.so"; SYS=Linux; PROC=arm ;;   # soft-float ABI like the app; this compiler drops NEON from the assembler there, so libtorrent takes its portable paths
   mac)   ZT=""; OUT="$ROOT/build/mac/libsbengine.dylib"; SYS=Darwin; PROC=aarch64 ;;
-  atv-arm64) ABI=arm64-v8a; TRIPLE=aarch64-linux-android24; OUT="$ROOT/build/atv-$ABI/libsbengine.so" ;;
-  atv-armv7) ABI=armeabi-v7a; TRIPLE=armv7a-linux-androideabi24; OUT="$ROOT/build/atv-$ABI/libsbengine.so" ;;
+  atv-arm64) ABI=arm64-v8a; TRIPLE=aarch64-linux-android24; OUT="${ENGINE_OUT:-$ROOT/build/atv-$ABI/libsbengine.so}" ;;
+  atv-armv7) ABI=armeabi-v7a; TRIPLE=armv7a-linux-androideabi24; OUT="${ENGINE_OUT:-$ROOT/build/atv-$ABI/libsbengine.so}" ;;
   *) echo "unknown target $TARGET"; exit 1 ;;
 esac
 TC="$W/tc-$TARGET"; mkdir -p "$TC"
@@ -77,14 +79,14 @@ if [ "$TARGET" = mac ] && [ -n "${ENGINE_MAC_PREBUILT:-}" ]; then B="$ENGINE_MAC
 else ninja -j "${ENGINE_JOBS:-4}" -C "$B" nuvio_engine; fi   # a few jobs: the Mac stays usable
 mkdir -p "$(dirname "$OUT")"
 LT="$B/_deps/nuvio_libtorrent-build/libtorrent-rasterbar.a"
-COMPAT=""; case "$TARGET" in atv-*) "$NBIN/clang" --target="$TRIPLE" -fPIC -Os -fvisibility=hidden -c "$ROOT/tools/engine/android_compat.c" -o "$TC/android_compat.o"; COMPAT="$TC/android_compat.o" ;; esac   # (tools/engine/android_compat.c)
+COMPAT=""; case "$TARGET" in atv-*) "$NBIN/clang" --target="$TRIPLE" -fPIC -Os -fvisibility=hidden -c "$ED/android_compat.c" -o "$TC/android_compat.o"; COMPAT="$TC/android_compat.o" ;; esac   # (tools/engine/android_compat.c)
 if [ "$TARGET" != mac ]; then
   echo '{ global: sbe_get; local: *; };' > "$TC/exports.map"
-  "$TC/c++" -std=c++20 -Os -fPIC $FL -shared -I"$SRC/include" -I"$ROOT/src" "$ROOT/tools/engine/sbengine.cpp" \
+  "$TC/c++" -std=c++20 -Os -fPIC $FL -shared -I"$SRC/include" -I"$EI" "$ED/sbengine.cpp" \
     "$B/libnuvio_engine.a" "$LT" ${COMPAT:-} -Wl,--gc-sections $([ "$TARGET" = webos ] && echo -Wl,-T,"$ROOT/tools/webos-relocs.ld") -Wl,--version-script="$TC/exports.map" -Wl,--strip-all -Wl,-soname,libsbengine.so $([ "$TARGET" = webos ] && echo -lpthread || echo -static-libstdc++ -Wl,-z,max-page-size=16384 -Wl,--hash-style=both) -o "$OUT"   # (both hash tables: Android 5 and 6 load only the old one)
   if [ "$TARGET" = webos ]; then python3 "$ROOT/tools/relocs-check.py" "$OUT"; fi   # (webOS 3 starts it only with them together)
 else
-  "$TC/c++" -std=c++20 -Os $FL -shared -I"$SRC/include" -I"$ROOT/src" "$ROOT/tools/engine/sbengine.cpp" \
+  "$TC/c++" -std=c++20 -Os $FL -shared -I"$SRC/include" -I"$EI" "$ED/sbengine.cpp" \
     "$B/libnuvio_engine.a" "$LT" "${SSLLIB[@]}" -framework Security -framework CoreFoundation -framework SystemConfiguration \
     -Wl,-dead_strip -o "$OUT"
 fi

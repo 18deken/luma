@@ -1180,7 +1180,8 @@ void welcome_open_now(void) {
   W.in.on = 0; W.fromSignIn = 1; /* already in: the loading fades off it, its glows carrying on */
 }
 void welcome_show_guide(void) { if (W.open && !W.closing) return; load(); W.checked = 1; open_guide(1); }
-const char *welcome_support_url(void) { if (!W.url[0]) load(); return W.url; }
+static int linksRead; /* (read once: with no support link the empty one is an answer too, not a reason to read again each frame) */
+const char *welcome_support_url(void) { if (!linksRead) { load(); linksRead = 1; } return W.url; }
 void welcome_show_whatsnew(void) { if ((W.open && !W.closing) || !load()) return; W.checked = 1; open_guide(0); } /* Settings > About: the version's page again */
-const char *welcome_github_url(void) { if (!W.url[0]) load(); return W.gh; }
+const char *welcome_github_url(void) { if (!linksRead) { load(); linksRead = 1; } return W.gh; }
 

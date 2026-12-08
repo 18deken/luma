@@ -6,7 +6,7 @@ import json, sys, urllib.parse, urllib.request
 AWARDS = { "Q19020": "Academy Awards", "Q131520": "BAFTA Film", "Q1047573": "BAFTA", "Q1011547": "Golden Globes", "Q1044427": "Primetime Emmys", "Q179808": "Palme d'Or", "Q209459": "Golden Lion" }
 def run(q):
     u = "https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(q)
-    r = urllib.request.Request(u, headers={"User-Agent": "stremio-origin-awards/1.0 (build tool)"})
+    r = urllib.request.Request(u, headers={"User-Agent": "luma-awards/1.0 (build tool)"})
     return json.load(urllib.request.urlopen(r, timeout=120))["results"]["bindings"]
 ids = {}
 for qid, name in AWARDS.items():

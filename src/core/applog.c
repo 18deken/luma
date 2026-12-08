@@ -416,7 +416,7 @@ char *applog_bundle(void) {
    private key, which never leaves the developer's computer, opens it) and left on telegra.ph (a free public pages
    service, no account) as a page named after a 4-character code and the day. The code finds the page and works for
    a week; shared again with nothing logged since, the same code; anything new, a new code and a new page ---- */
-static const char *LS_PUB = "BLIuZNSRmaaEoIiRID5ATg12qGR3pd7hV+F+IgIr4a/7cyTEro30rPMVdNx2R1aXWTCNuCDfC7AV2GKg8tpvG9w=";
+static const char *LS_PUB = "BGw0J4yUDPPiL5LzB6+/vgwahTXRa9TVzG2byUOgcDGw39oAFFPulZBNKI/zqptsjGKw1kMYLhgxD160hUjQ3B0="; /* Luma's own key: the logs open only with its owner's private key (docs/logs-reader.html) */
 const char *applog_pubkey(void) { return LS_PUB; } /* (the crash reports seal to the same key) */
 static struct { int running, state; double at; unsigned long lines; char out[64], code[5], *page, lastCode[5]; int lastOk; unsigned long lastLines; } SH; /* lastCode/lastOk: the last share that worked (its code given again when nothing was logged since) */ /* lines: lineCount when its bundle was made */ /* state: 0 working, 1 ok, -1 failed; touched under mu */
 static void share_set(int st, const char *out) { pthread_mutex_lock(&mu); SH.state = st; snprintf(SH.out, sizeof SH.out, "%s", out); SH.running = 0; free(SH.page); SH.page = NULL; pthread_mutex_unlock(&mu); }
@@ -465,7 +465,7 @@ static void os_label(char *out, size_t cap) { /* "webOS 6.3.1" for the relay's l
 static int relay_post(const char *url, const char *code, const char *page) {
   char ver[32], dev[64], os[48], rs[12], sc[20], h[13][160]; hdr_clean(ver, sizeof ver, update_current()); hdr_clean(dev, sizeof dev, plat_device_name()); os_label(os, sizeof os);
   pthread_mutex_lock(&mu); snprintf(rs, sizeof rs, "%s", shReason); snprintf(sc, sizeof sc, "%s", shScreen); pthread_mutex_unlock(&mu);
-  snprintf(h[0], 160, "Content-Type: text/plain"); snprintf(h[1], 160, "X-SB-App: stremio-origin"); snprintf(h[2], 160, "X-SB-Platform: %s", crashrep_platform());
+  snprintf(h[0], 160, "Content-Type: text/plain"); snprintf(h[1], 160, "X-SB-App: luma"); snprintf(h[2], 160, "X-SB-Platform: %s", crashrep_platform());
   snprintf(h[3], 160, "X-SB-Version: %s", ver); snprintf(h[4], 160, "X-SB-Build: %.12s", applog_build_id()); snprintf(h[5], 160, "X-SB-Code: %s", code);
   snprintf(h[6], 160, "X-SB-Device: %s", dev); snprintf(h[7], 160, "X-SB-Reason: %s", rs); snprintf(h[8], 160, "X-SB-Screen: %s", sc); snprintf(h[9], 160, "X-SB-OS: %s", os);
   snprintf(h[10], 160, "X-SB-Arch: %s", crashrep_arch()); snprintf(h[11], 160, "X-SB-Form: %s", crashrep_form()); /* (as the crash reports say them) */

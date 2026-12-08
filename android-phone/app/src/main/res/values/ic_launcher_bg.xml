@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the app icon's background: Luma's near-black (a launcher that shows the background alone shows the app's colour, never black) -->
+<resources>
+    <color name="ic_launcher_bg">#141416</color>
+</resources>

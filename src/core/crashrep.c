@@ -267,7 +267,7 @@ static void *send_job(void *arg) {
   int status = 0; char code[5] = "";
   if (ok) { char *body = make_body(code);
     if (body) { char h[12][160], ver[32], dev[64], sg[80], os[48]; applog_os_label(os, sizeof os); clean(ver, sizeof ver, update_current()); clean(dev, sizeof dev, plat_device_name()); { size_t k = 0; for (const char *p = sig; *p && k + 1 < sizeof sg; p++) if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr(".+-_:", *p)) sg[k++] = *p; sg[k] = 0; } /* (a signature keeps its kind's colon: hang:, kill:, start:) */
-      snprintf(h[0], 160, "Content-Type: text/plain"); snprintf(h[1], 160, "X-SB-App: stremio-origin"); snprintf(h[2], 160, "X-SB-Platform: %s", PLATFORM);
+      snprintf(h[0], 160, "Content-Type: text/plain"); snprintf(h[1], 160, "X-SB-App: luma"); snprintf(h[2], 160, "X-SB-Platform: %s", PLATFORM);
       snprintf(h[3], 160, "X-SB-Version: %s", ver); snprintf(h[4], 160, "X-SB-Build: %.12s", applog_build_id()); snprintf(h[5], 160, "X-SB-Sig: %s", sg);
       snprintf(h[6], 160, "X-SB-Code: %s", code); snprintf(h[7], 160, "X-SB-Device: %s", dev);
       snprintf(h[8], 160, "X-SB-OS: %s", os); snprintf(h[9], 160, "X-SB-Arch: %s", ARCH); snprintf(h[10], 160, "X-SB-Form: %s", FORM);
@@ -446,7 +446,7 @@ static void *stats_job(void *arg) { (void)arg; plat_thread_background(19); /* (t
   long n = 0; char *body = read_file(statsPath, &n); struct stat st; int old = !stat(statsPath, &st) && time(NULL) - st.st_mtime > 3 * 86400;
   if (!body || n <= 0 || n > 4096 || old) { unlink(statsPath); free(body); statsBusy = 0; return NULL; } /* (three days old: let go) */
   char *s2 = logscrub_share(body); char h[10][160], ver[32], dev[64], os[48], osc[48]; applog_os_label(os, sizeof os); clean(ver, sizeof ver, update_current()); clean(dev, sizeof dev, plat_device_name()); clean(osc, sizeof osc, os);
-  snprintf(h[0], 160, "Content-Type: text/plain"); snprintf(h[1], 160, "X-SB-App: stremio-origin"); snprintf(h[2], 160, "X-SB-Platform: %s", PLATFORM); snprintf(h[3], 160, "X-SB-Version: %s", ver);
+  snprintf(h[0], 160, "Content-Type: text/plain"); snprintf(h[1], 160, "X-SB-App: luma"); snprintf(h[2], 160, "X-SB-Platform: %s", PLATFORM); snprintf(h[3], 160, "X-SB-Version: %s", ver);
   snprintf(h[4], 160, "X-SB-Build: %.12s", applog_build_id()); snprintf(h[5], 160, "X-SB-Model: %.64s", dev[0] ? dev : "unknown"); snprintf(h[6], 160, "X-SB-OS: %.32s", osc[0] ? osc : "unknown"); /* (the relay takes [A-Za-z0-9 ._+-] there) */
   snprintf(h[7], 160, "X-SB-Arch: %s", ARCH); snprintf(h[8], 160, "X-SB-Form: %s", FORM);
   const char *hp[10] = { h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8], NULL };

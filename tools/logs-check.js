@@ -108,7 +108,7 @@ try { opened = open(code, page, dev.getPrivateKey('base64')); } catch (e) { open
 var CUT = '[older lines left out: the page holds about 64 KB]\n';
 ok('a large bundle keeps its newest part', opened.length > 1000 && opened.startsWith(CUT) && big.endsWith(opened.slice(CUT.length)) && page.length < 64000, page.length + ' chars, ' + opened.length + ' of ' + big.length + ' kept');
 /* with the bundle's own header (version, build, device, then "== app =="): it stays, then the note, then the newest whole lines */
-var head = 'Stremio Origin 1.1.0 build abc123\nwebOS 6.0 OLED55C1\nRAM 1.5 GB\n== app ==\n', bh = head + big;
+var head = 'Luma 1.1.0 build abc123\nwebOS 6.0 OLED55C1\nRAM 1.5 GB\n== app ==\n', bh = head + big;
 fs.writeFileSync(inF, bh); run(['seal', code, dev.getPublicKey('base64'), inF, outF]); page = fs.readFileSync(outF, 'utf8');
 try { opened = open(code, page, dev.getPrivateKey('base64')); } catch (e) { opened = ''; }
 var rest = opened.slice(head.length + CUT.length);

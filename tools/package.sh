@@ -2,12 +2,12 @@
 # Builds the installable IPK of the native app into dist/ (tools/build.sh webos first when the binary is missing).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APPID="${APPID:-tv.stremioorigin.app}"; TITLE="${TITLE:-Stremio Origin}"   # APPID=tv.stremioorigin.app TITLE="Stremio Origin C" tools/package.sh: a second app beside the original
+APPID="${APPID:-tv.stremioorigin.app}"; TITLE="${TITLE:-Luma}"   # APPID=tv.stremioorigin.app TITLE="Luma C" tools/package.sh: a second app beside the original
 BIN="$ROOT/build/webos/stremioorigin"
 APPID="$APPID" "$ROOT/tools/build.sh" webos
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/app/assets"
-sed -e "s/\"id\": \"tv.stremioorigin.app\"/\"id\": \"$APPID\"/" -e "s/\"title\": \"Stremio Origin\"/\"title\": \"$TITLE\"/" "$ROOT/pkg/appinfo.json" > "$STAGE/app/appinfo.json"
+sed -e "s/\"id\": \"tv.stremioorigin.app\"/\"id\": \"$APPID\"/" -e "s/\"title\": \"Luma\"/\"title\": \"$TITLE\"/" "$ROOT/pkg/appinfo.json" > "$STAGE/app/appinfo.json"
 cp "$BIN" "$STAGE/app/stremioorigin"; chmod 755 "$STAGE/app/stremioorigin"
 if [ -f "$ROOT/build/webos/libsbengine.so" ]; then cp "$ROOT/build/webos/libsbengine.so" "$STAGE/app/"; else echo "note: no build/webos/libsbengine.so (tools/build-engine.sh webos): torrents will be unavailable"; fi
 if [ -f "$ROOT/build/webos/libsbdts.so" ] && ! grep -q sbd_prev_get "$ROOT/build/webos/libsbdts.so" && [ "${SBD_PREVIEW:-1}" != 0 ]; then

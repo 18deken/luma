@@ -37,7 +37,7 @@
 #define SB_PKG_PREFIX SB_APP_ID "_" /* a release file's name before its version (tools/build.sh may set another per target) */
 #endif
 #ifndef SB_GH_OWNER
-#define SB_GH_OWNER "stremio-origin" /* the GitHub account the releases are under (tools/build.sh sets Luma's) */
+#define SB_GH_OWNER "18deken" /* the GitHub account the releases are under (tools/build.sh sets Luma's) */
 #endif
 #define UPD_GH "https://api.github.com/repos/" SB_GH_OWNER "/" SB_REPO "/releases?per_page=8"
 #define UPD_MAN "https://stremio-origin.github.io/" SB_REPO "/api/apps/" SB_APP_ID "/manifest.json"
