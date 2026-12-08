@@ -418,6 +418,10 @@ int main(int argc, char **argv) {
     static int glCheck; extern void atv_call_int(const char *name, int v);
     if (glCheck) { glCheck = 0; if (!gfx_context_ok()) { fprintf(stderr, "[life] back in front: the GPU state was lost while away (this box drops it): the app starts again\n"); store_writes_wait(); store_flush(); fprintf(stderr, "[exit] restarting for the lost GPU state\n"); SDL_Delay(60); /* (an orderly end: never a kill report; the log's thread given time to write it before the process ends) */ if (atvStartMark[0]) { remove(atvStartMark); remove(atvStartMarkJ); } atv_call_int("restartApp", 0); } }
 #endif
+#ifdef SB_ANDROIDTV
+    static SDL_FingerID activeFinger = -1;
+    static int fingerPressed = 0;
+#endif
     while (SDL_PollEvent(&e)) {
 #ifdef SB_ANDROIDTV
       if (e.type == SDL_WINDOWEVENT || (e.type >= SDL_APP_TERMINATING && e.type <= SDL_APP_DIDENTERFOREGROUND) || e.type == SDL_RENDER_TARGETS_RESET || e.type == SDL_RENDER_DEVICE_RESET) gfx_still_reset(); /* (the surface may have lost its frame: the next is drawn) */
@@ -455,8 +459,6 @@ int main(int argc, char **argv) {
          The TV UI already routes pointer events to the same controls, so a primary finger
          can use that path without changing remote navigation or playback. */
       else if (e.type == SDL_FINGERDOWN) {
-        static SDL_FingerID activeFinger = -1;
-        static int fingerPressed = 0;
         if (!fingerPressed) {
           activeFinger = e.tfinger.fingerId; fingerPressed = 1;
           float x = e.tfinger.x * SB_W, y = e.tfinger.y * SB_H;
