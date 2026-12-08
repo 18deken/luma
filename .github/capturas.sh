@@ -6,6 +6,13 @@ adb wait-for-device; adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; 
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; sleep 15
 adb shell input keyevent 82 >/dev/null 2>&1   # (the lock screen away)
 APK=$(ls apks/luma-movil-*-arm64-v8a.apk | head -1)
+# the emulator's ARM translation cannot run Go's start (it reads MIDR_EL1, which a real phone's kernel answers): the
+# download engine (libsbdl, Go) is taken out of this copy only, which is signed again with a throwaway key
+BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+cp "$APK" /tmp/cap.apk && zip -q -d /tmp/cap.apk 'lib/*/libsbdl.so' 'META-INF/*' || true
+"$BT/zipalign" -f -p 4 /tmp/cap.apk /tmp/cap-a.apk
+keytool -genkeypair -keystore /tmp/cap.jks -storepass captura -keypass captura -alias c -keyalg RSA -keysize 2048 -validity 30 -dname CN=captura >/dev/null 2>&1
+"$BT/apksigner" sign --ks /tmp/cap.jks --ks-pass pass:captura --key-pass pass:captura --out /tmp/cap-s.apk /tmp/cap-a.apk && APK=/tmp/cap-s.apk
 adb install -r -g "$APK" > shots/instalar.txt 2>&1; cat shots/instalar.txt
 adb shell am start -W -n app.lumatv.mx/app.lumatv.mx.movil.MainActivity >> shots/instalar.txt 2>&1
 sleep 8;  adb exec-out screencap -p > shots/01-inicio.png
