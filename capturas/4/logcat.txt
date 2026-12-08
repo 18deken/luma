@@ -1,0 +1,449 @@
+--------- beginning of main
+12-08 20:07:01.189  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.FloatingMenuTransparencyPreferenceController
+12-08 20:07:01.189  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AccessibilityButtonFooterPreferenceController
+12-08 20:07:01.198  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.DefaultAppsPreferenceController
+12-08 20:07:01.199  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.HibernatedAppsPreferenceController
+12-08 20:07:01.199  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.AppBatteryUsagePreferenceController
+12-08 20:07:01.199  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.SpecialAppAccessPreferenceController
+12-08 20:07:01.199  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.applications.AppsPreferenceController@b5a8bfd
+12-08 20:07:01.200  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.RecentLocationAccessPreferenceController
+12-08 20:07:01.206  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.RecentLocationAccessSeeAllButtonPreferenceController
+12-08 20:07:01.206  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationForWorkPreferenceController
+12-08 20:07:01.206  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.AppLocationPermissionPreferenceController
+12-08 20:07:01.206  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationServicesPreferenceController
+12-08 20:07:01.206  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationSettingsFooterPreferenceController
+12-08 20:07:01.207  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.FirmwareVersionDetailPreferenceController
+12-08 20:07:01.207  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.SecurityPatchLevelPreferenceController
+12-08 20:07:01.219  1217  1229 D CompatibilityChangeReporter: Compat change id reported: 170233598; UID 1000; state: DISABLED
+12-08 20:07:01.219  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.MainlineModuleVersionPreferenceController
+12-08 20:07:01.219  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.BasebandVersionPreferenceController
+12-08 20:07:01.219  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.KernelVersionPreferenceController
+12-08 20:07:01.219  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.SimpleBuildNumberPreferenceController
+12-08 20:07:01.227  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.connecteddevice.NfcAndPaymentFragmentController
+12-08 20:07:01.228  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.wfd.WifiDisplayPreferenceController
+12-08 20:07:01.249  1217  1229 V MediaRouter: Selecting route: RouteInfo{ name=Phone, description=null, status=null, category=RouteCategory{ name=System types=ROUTE_TYPE_LIVE_AUDIO ROUTE_TYPE_LIVE_VIDEO  groupable=false }, supportedTypes=ROUTE_TYPE_LIVE_AUDIO ROUTE_TYPE_LIVE_VIDEO , presentationDisplay=null }
+12-08 20:07:01.251  1217  1229 I MediaRouter: Skip setBluetoothA2dpOn(): types=8388615, isPlaybackActive()=false, BT route=null
+12-08 20:07:01.252  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.nfc.AndroidBeamPreferenceController
+12-08 20:07:01.253  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.uwb.UwbPreferenceController
+12-08 20:07:01.255  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.connecteddevice.NfcAndPaymentFragmentController@d3625ec
+12-08 20:07:01.256  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationInjectedServicesPreferenceController
+12-08 20:07:01.256  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationServicesWifiScanningPreferenceController
+12-08 20:07:01.256  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationServicesBluetoothScanningPreferenceController
+12-08 20:07:01.257  1217  1229 V SettingsSearchProvider: com.android.settings.accessibility.ToggleReduceBrightColorsPreferenceFragment$1@f55b4d8 tried to add an empty non-indexable key
+12-08 20:07:01.258  1217  1229 V SettingsSearchProvider: com.android.settings.connecteddevice.NfcAndPaymentFragment$1@ce3a497 tried to add an empty non-indexable key
+12-08 20:07:01.258  1217  1229 W libc    : Access denied finding property "ro.vendor.aware_available"
+12-08 20:07:01.258  1217  1229 V SettingsSearchProvider: com.google.android.settings.aware.WakeScreenGestureSettings$1@3cb6e6d tried to add an empty non-indexable key
+12-08 20:07:01.258  1217  1229 V SettingsSearchProvider: com.android.settings.nfc.PaymentSettings$1@db3f333 tried to add an empty non-indexable key
+12-08 20:07:01.258  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.fuelgauge.BatteryHeaderPreferenceController
+12-08 20:07:01.267  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.fuelgauge.batterytip.BatteryTipPreferenceController
+12-08 20:07:01.268  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.fuelgauge.reversecharging.ReverseChargingPreferenceController
+12-08 20:07:01.268  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.BatteryPercentagePreferenceController
+12-08 20:07:01.271  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.premiumsms.PremiumSmsScreenPreferenceController
+12-08 20:07:01.277  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.ButtonNavigationSettingsAssistController
+12-08 20:07:01.277  1217  1229 D FaceSettings: FaceManager is null
+12-08 20:07:01.277  1217  1229 D FaceSettings: FaceManager is null
+12-08 20:07:01.277  1217  1229 D FaceSettings: Get non indexable keys. isFaceHardwareDetected: false, size:12
+12-08 20:07:01.277  1217  1229 V SettingsSearchProvider: com.android.settings.biometrics.face.FaceSettings$1@6a0fe25 tried to add an empty non-indexable key
+12-08 20:07:01.279  1217  1229 I CameraManagerGlobal: Connecting to camera service
+12-08 20:07:01.288  1217  1229 V SettingsSearchProvider: com.android.settings.development.WirelessDebuggingFragment$2@98c0408 tried to add an empty non-indexable key
+12-08 20:07:01.288  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.SystemNavigationPreferenceController
+12-08 20:07:01.288  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.OneHandedEnablePreferenceController
+12-08 20:07:01.288  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.PowerButtonEndsCallPreferenceController
+12-08 20:07:01.288  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.LockScreenRotationPreferenceController
+12-08 20:07:01.288  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.DeviceStateAutoRotateOverviewController
+12-08 20:07:01.289  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.gestures.OneHandedEnablePreferenceController@5c68dc6
+12-08 20:07:01.293  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.darkmode.DarkModeActivationPreferenceController
+12-08 20:07:01.293  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.TwilightLocationPreferenceController
+12-08 20:07:01.294  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.darkmode.DarkModeScheduleSelectorController
+12-08 20:07:01.294  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.darkmode.DarkModeCustomBedtimePreferenceController
+12-08 20:07:01.294  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.display.darkmode.DarkModeCustomBedtimePreferenceController@631ccdd
+12-08 20:07:01.295  1217  1229 W BaseSearchIndex: Error initial controller
+12-08 20:07:01.295  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.AirplaneModePreferenceController
+12-08 20:07:01.296  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.AllInOneTetherPreferenceController
+12-08 20:07:01.296  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.AdaptiveConnectivityPreferenceController
+12-08 20:07:01.299  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.deviceadmin.DeviceAdminListPreferenceController
+12-08 20:07:01.300  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.datausage.UnrestrictedDataAccessPreferenceController
+12-08 20:07:01.300  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.datausage.UnrestrictedDataAccessPreferenceController@f238f9e
+12-08 20:07:01.300  1217  1229 W libc    : Access denied finding property "ro.vendor.aware_available"
+12-08 20:07:01.300  1217  1229 V SettingsSearchProvider: com.google.android.settings.aware.SilenceGestureSettings$1@bd30a4c tried to add an empty non-indexable key
+12-08 20:07:01.301  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.TextReadingFragmentForA11ySettingsController
+12-08 20:07:01.301  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.ReduceBrightColorsPreferenceController
+12-08 20:07:01.301  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.MagnificationPreferenceController
+12-08 20:07:01.301  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.VibrationPreferenceController
+12-08 20:07:01.303  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.LiveCaptionPreferenceController
+12-08 20:07:01.303  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.CaptioningPreferenceController
+12-08 20:07:01.303  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.RTTSettingPreferenceController
+12-08 20:07:01.303  1217  1229 D RTTSettingsCtr: init controller
+12-08 20:07:01.303  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AudioDescriptionPreferenceController
+12-08 20:07:01.303  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AccessibilityHearingAidPreferenceController
+12-08 20:07:01.308  1217  1229 D LocalBluetoothProfileManager: LocalBluetoothProfileManager construction complete
+12-08 20:07:01.315  1217  1229 D LocalBluetoothProfileManager: Adding local A2DP profile
+12-08 20:07:01.316  1217  1229 D BluetoothA2dp: Binding service...
+12-08 20:07:01.317  1217  1229 D LocalBluetoothProfileManager: Adding local HEADSET profile
+12-08 20:07:01.317  1217  1229 D BluetoothHeadset: Binding service...
+12-08 20:07:01.317  1217  1229 D LocalBluetoothProfileManager: Adding local MAP profile
+12-08 20:07:01.317  1217  1229 D BluetoothMap: Create BluetoothMap proxy object
+12-08 20:07:01.318  1217  1229 D BluetoothMap: Binding service...
+12-08 20:07:01.318  1217  1229 D LocalBluetoothProfileManager: Adding local OPP profile
+12-08 20:07:01.318  1217  1229 D LocalBluetoothProfileManager: Adding local HID_HOST profile
+12-08 20:07:01.318  1217  1229 D BluetoothHidHost: Binding service...
+12-08 20:07:01.319  1217  1229 D LocalBluetoothProfileManager: Adding local HID_DEVICE profile
+12-08 20:07:01.319  1217  1229 D BluetoothHidDevice: Binding service...
+12-08 20:07:01.320  1217  1229 D LocalBluetoothProfileManager: Adding local PAN profile
+12-08 20:07:01.320  1217  1229 D BluetoothPan: Binding service...
+12-08 20:07:01.320  1217  1229 D LocalBluetoothProfileManager: Adding local PBAP profile
+12-08 20:07:01.320  1217  1229 D BluetoothPbap: Binding service...
+12-08 20:07:01.321  1217  1229 D LocalBluetoothProfileManager: Adding local LE_AUDIO_BROADCAST_ASSISTANT profile
+12-08 20:07:01.321  1217  1229 D BluetoothLeBroadcastAssistant: Binding service...
+12-08 20:07:01.329  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.language.TtsPreferenceController
+12-08 20:07:01.334  1217  1229 D RTTSettingsCtr: isRttSettingSupported [start]
+12-08 20:07:01.337  1217  1229 D TelecomUtil: Failed to find SubscriptionInfo for phoneAccountHandle
+12-08 20:07:01.337  1217  1229 D RTTSettingsCtr: subscription id for the device: -1
+--------- beginning of system
+12-08 20:07:01.337   488   900 D CompatibilityChangeReporter: Compat change id reported: 183407956; UID 1000; state: ENABLED
+12-08 20:07:01.339   488   900 I Telecom : PhoneAccountRegistrar: getSimCallManager: SimCallManager for subId 1 queried, returning: null
+12-08 20:07:01.340  1217  1229 D RTTSettingsCtr: rtt calling supported by telecom:: false
+12-08 20:07:01.340  1217  1229 D RTTSettingsCtr: isRttSettingSupported [Not support]
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: No service published for: ethernet
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: android.os.ServiceManager$ServiceNotFoundException: No service published for: ethernet
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.os.ServiceManager.getServiceOrThrow(ServiceManager.java:166)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.app.SystemServiceRegistry$136.createService(SystemServiceRegistry.java:1809)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.app.SystemServiceRegistry$CachedServiceFetcher.getService(SystemServiceRegistry.java:1908)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.app.SystemServiceRegistry.getSystemService(SystemServiceRegistry.java:1585)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.app.ContextImpl.getSystemService(ContextImpl.java:2120)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.content.ContextWrapper.getSystemService(ContextWrapper.java:900)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.content.Context.getSystemService(Context.java:4168)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at com.android.settings.TetherSettings$2.getNonIndexableKeys(TetherSettings.java:612)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at com.android.settings.search.SettingsSearchIndexablesProvider.getNonIndexableKeysFromProvider(SettingsSearchIndexablesProvider.java:284)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at com.android.settings.search.SettingsSearchIndexablesProvider.queryNonIndexableKeys(SettingsSearchIndexablesProvider.java:157)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.provider.SearchIndexablesProvider.query(SearchIndexablesProvider.java:127)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.content.ContentProvider.query(ContentProvider.java:1455)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.content.ContentProvider.query(ContentProvider.java:1551)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.content.ContentProvider$Transport.query(ContentProvider.java:285)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.content.ContentProviderNative.onTransact(ContentProviderNative.java:107)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.os.Binder.execTransactInternal(Binder.java:1280)
+12-08 20:07:01.349  1217  1229 E SystemServiceRegistry: 	at android.os.Binder.execTransact(Binder.java:1244)
+12-08 20:07:01.355  1217  1229 W libc    : Access denied finding property "ro.vendor.aware_available"
+12-08 20:07:01.355  1217  1229 V SettingsSearchProvider: com.google.android.settings.aware.SkipGestureSettings$1@57a2668 tried to add an empty non-indexable key
+12-08 20:07:01.355  1217  1229 V SettingsSearchProvider: com.google.android.settings.security.SecurityHubDashboard$1@be06726 tried to add an empty non-indexable key
+12-08 20:07:01.355  1217  1229 V SettingsSearchProvider: com.android.settings.accessibility.MagnificationPreferenceFragment$1@2ff4114 tried to add an empty non-indexable key
+12-08 20:07:01.357  1217  1229 V SettingsSearchProvider: com.android.settings.notification.SoundWorkSettings$1@85eb8b9 tried to add an empty non-indexable key
+12-08 20:07:01.357   488  5100 I DropBoxManagerService: add tag=system_app_wtf isTagEnabled=true flags=0x2
+12-08 20:07:01.358  1217  1229 V SettingsSearchProvider: com.android.settings.development.graphicsdriver.GraphicsDriverDashboard$1@4e7245f tried to add an empty non-indexable key
+12-08 20:07:01.358  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.inputmethod.UserDictionaryListPreferenceController
+12-08 20:07:01.359  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.fuelgauge.AdaptiveChargingPreferenceController
+12-08 20:07:01.360  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.BubbleNotificationIllustrationPreferenceController
+12-08 20:07:01.360  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.BubbleNotificationPreferenceController
+12-08 20:07:01.361  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.RemoteVolumeGroupController
+12-08 20:07:01.368   488  1369 I MR2ServiceImpl: registerManager | uid: 1000, pid: 1217, package: com.android.settings, user: 0
+12-08 20:07:01.373  1217  5101 W LocalMediaManager: BluetoothAdapter is null or muting expected device not exist
+12-08 20:07:01.374   488  1369 I MR2ServiceImpl: startScan | manager: 2
+12-08 20:07:01.382  1217  1229 W LocalMediaManager: BluetoothAdapter is null or muting expected device not exist
+12-08 20:07:01.383  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.MediaOutputPreferenceController
+12-08 20:07:01.391  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.CallVolumePreferenceController
+12-08 20:07:01.391  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.HandsFreeProfileOutputPreferenceController
+12-08 20:07:01.395  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.zen.ZenModePreferenceController
+12-08 20:07:01.396  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.SpatialAudioParentPreferenceController
+12-08 20:07:01.396  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.MediaControlsParentPreferenceController
+12-08 20:07:01.396  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.VibrationPreferenceController
+12-08 20:07:01.396  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.PreventRingingParentPreferenceController
+12-08 20:07:01.396  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.notification.ClearCallingPreferenceController
+12-08 20:07:01.396  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.WorkSoundsPreferenceController
+12-08 20:07:01.401  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.users.MultiUserTopIntroPreferenceController
+12-08 20:07:01.403  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.users.TimeoutToDockUserPreferenceController
+12-08 20:07:01.403  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.telephony.CallsDefaultSubscriptionController
+12-08 20:07:01.403  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.telephony.SmsDefaultSubscriptionController
+12-08 20:07:01.404  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.telephony.NetworkProviderWifiCallingPreferenceController
+12-08 20:07:01.404  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.telephony.NetworkProviderBackupCallingPreferenceController
+12-08 20:07:01.404  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.network.ConnectivityHelperCallQualityPreferenceController
+12-08 20:07:01.404  1217  1229 D ch_callQuality: isDeviceSupport: falsemIsChecked: true
+12-08 20:07:01.404  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.network.ConnectivityHelperDeviceToDevicePreferenceController
+12-08 20:07:01.404  1217  1229 D ch_d2d  : isDeviceSupport: falsemIsChecked: false
+12-08 20:07:01.412  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.notification.ClearCallingTogglePreferenceController
+12-08 20:07:01.412  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.notification.ClearCallingFooterPreferenceController
+12-08 20:07:01.412  1217  1229 V SettingsSearchProvider: com.android.settings.search.BaseSearchIndexProvider@7a98af3 tried to add an empty non-indexable key
+12-08 20:07:01.413  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.autofill.PasswordsPreferenceController
+12-08 20:07:01.416  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.dream.DreamMainSwitchPreferenceController
+12-08 20:07:01.419  1217  1559 D BluetoothA2dp: Proxy object connected
+12-08 20:07:01.419  1217  1230 D BluetoothMap: Proxy object connected
+12-08 20:07:01.419  1217  1236 D BluetoothHeadset: Proxy object connected
+12-08 20:07:01.419  1217  1235 D BluetoothHidHost: Proxy object connected
+12-08 20:07:01.421  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.dream.DreamComplicationPreferenceController
+12-08 20:07:01.421  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.dream.DreamHomeControlsPreferenceController
+12-08 20:07:01.424  1217  1229 V SettingsSearchProvider: com.android.settings.emergency.EmergencyGestureSettings$1@3f80adc tried to add an empty non-indexable key
+12-08 20:07:01.424  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.RecentLocationAccessSeeAllPreferenceController
+12-08 20:07:01.424  1217  1236 D BluetoothPan: Proxy object connected
+12-08 20:07:01.425  1217  1230 D BluetoothPbap: Proxy object connected
+12-08 20:07:01.425  1217  1559 D BluetoothLeBroadcastAssistant: Proxy object connected
+12-08 20:07:01.425  1217  1235 D BluetoothHidDevice: Proxy object connected
+12-08 20:07:01.425  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.PickupGesturePreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.MediaControlsPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.MediaControlsLockScreenPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.MediaControlsRecommendationController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.TapScreenGesturePreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.DaltonizerPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.ColorInversionPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.DarkUIPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.DisableAnimationsPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.LargePointerIconPreferenceController
+12-08 20:07:01.426  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.EraseEuiccDataController
+12-08 20:07:01.431  1217  1217 D BluetoothMap: getConnectedDevices()
+12-08 20:07:01.435  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.SelectLongPressTimeoutPreferenceController
+12-08 20:07:01.435  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AccessibilityTimeoutPreferenceController
+12-08 20:07:01.435  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AutoclickPreferenceController
+12-08 20:07:01.435  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.VibrationMainSwitchPreferenceController
+12-08 20:07:01.435  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.VibrationMainSwitchPreferenceController
+12-08 20:07:01.436  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.RingVibrationTogglePreferenceController
+12-08 20:07:01.436  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.RingVibrationTogglePreferenceController
+12-08 20:07:01.436  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.VibrationRampingRingerTogglePreferenceController
+12-08 20:07:01.436  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.VibrationRampingRingerTogglePreferenceController
+12-08 20:07:01.436  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.NotificationVibrationTogglePreferenceController
+12-08 20:07:01.436  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.NotificationVibrationTogglePreferenceController
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AlarmVibrationTogglePreferenceController
+12-08 20:07:01.437  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.AlarmVibrationTogglePreferenceController
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.HapticFeedbackTogglePreferenceController
+12-08 20:07:01.437  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.HapticFeedbackTogglePreferenceController
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.MediaVibrationTogglePreferenceController
+12-08 20:07:01.437  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.accessibility.MediaVibrationTogglePreferenceController
+12-08 20:07:01.437  1217  1229 V SettingsSearchProvider: com.android.settings.biometrics.combination.CombinedBiometricSearchIndexProvider@2410a5e tried to add an empty non-indexable key
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.managedomainurls.WebActionCategoryController
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.managedomainurls.InstantAppWebActionPreferenceController
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.managedomainurls.InstantAppAccountPreferenceController
+12-08 20:07:01.437  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.managedomainurls.DomainAppPreferenceController
+12-08 20:07:01.450  1217  1217 D LocalBluetoothLeBroadcastAssistant: Bluetooth service connected
+12-08 20:07:01.450  1217  1217 D BluetoothLeBroadcastAssistant: getConnectedDevices()
+12-08 20:07:01.451  1012  1036 D BassClientService: getConnectedDevices: []
+12-08 20:07:01.458  1217  1229 V SettingsSearchProvider: com.android.settings.security.ScreenPinningSettings$2@fc510d1 tried to add an empty non-indexable key
+12-08 20:07:01.458  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.trustagent.TrustAgentsPreferenceController
+12-08 20:07:01.458  1217  1229 V SettingsSearchProvider: com.android.settings.display.ColorModePreferenceFragment$3@acb60c2 tried to add an empty non-indexable key
+12-08 20:07:01.460  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.storage.StorageSelectionPreferenceController
+12-08 20:07:01.461  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.storage.StorageUsageProgressBarPreferenceController
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.storage.AutomaticStorageManagementSwitchPreferenceController
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.storage.ManageStoragePreferenceController
+12-08 20:07:01.462  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.deviceinfo.storage.StorageSelectionPreferenceController@83f7a10
+12-08 20:07:01.462  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.deviceinfo.storage.StorageUsageProgressBarPreferenceController@2980909
+12-08 20:07:01.462  1217  1229 V SettingsSearchProvider: com.android.settings.display.NightDisplaySettings$1@359352f tried to add an empty non-indexable key
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerIllustrationPreferenceController
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerForPowerMenuPreferenceController
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerForAssistantPreferenceController
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerSensitivityPreferenceController
+12-08 20:07:01.462  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.LongPressPowerFooterPreferenceController
+12-08 20:07:01.462  1217  1229 W libc    : Access denied finding property "ro.vendor.aware_available"
+12-08 20:07:01.462  1217  1229 V SettingsSearchProvider: com.google.android.settings.aware.TapGestureSettings$1@18461a tried to add an empty non-indexable key
+12-08 20:07:01.463  1078  1078 D MainContentCaptureSession: Flushing 225 event(s) for act:com.google.android.apps.nexuslauncher/.NexusLauncherActivity [state=2 (ACTIVE), disabled=false], reason=TEXT_CHANGE
+12-08 20:07:01.466   488  1369 D CompatibilityChangeReporter: Compat change id reported: 158482162; UID 1000; state: ENABLED
+12-08 20:07:01.471  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.GestureNavigationSettingsAssistController
+12-08 20:07:01.471  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.fuelgauge.reversecharging.ReverseChargingSwitchPreferenceController
+12-08 20:07:01.474  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.fuelgauge.reversecharging.ReverseChargingTopIntroController
+12-08 20:07:01.474  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.fuelgauge.reversecharging.ReverseChargingSeekBarController
+12-08 20:07:01.474  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.fuelgauge.reversecharging.ReverseChargingAutoTurnOnSwitchPreferenceController
+12-08 20:07:01.474  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.DoubleTwistPreferenceController
+12-08 20:07:01.475  1217  1229 V SettingsSearchProvider: com.android.settings.development.featureflags.FeatureFlagsDashboard$1@b849b27 tried to add an empty non-indexable key
+12-08 20:07:01.475  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.DoubleTapPowerPreferenceController
+12-08 20:07:01.475  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.EncryptionStatusPreferenceController
+12-08 20:07:01.475  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.CredentialManagementAppPreferenceController
+12-08 20:07:01.475  1217  1229 W PrefCtrlListHelper: encryption_and_credentials_encryption_status already has a controller
+12-08 20:07:01.488  1217  1229 V OnDeviceRecognitionPreferenceController: Recognition service with no settings activity: com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiSpeechRecognitionService.
+12-08 20:07:01.488  1217  1229 V OnDeviceRecognitionPreferenceController: Recognition service not in the same package as the default on-device recognizer: com.google.android.tts/com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService.
+12-08 20:07:01.488  1217  1229 V OnDeviceRecognitionPreferenceController: No speech recognition services with proper `recognition-service` meta-data found in the same package as the default on-device recognizer.
+12-08 20:07:01.489  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.appinfo.ManageAppLocalePreferenceController
+12-08 20:07:01.489  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.applications.appinfo.ManageAppLocalePreferenceController
+12-08 20:07:01.489  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.language.OnDeviceRecognitionPreferenceController
+12-08 20:07:01.489  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.language.UserDictionaryPreferenceController
+12-08 20:07:01.489  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.inputmethod.GameControllerPreferenceController
+12-08 20:07:01.490  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.core.WorkPreferenceController
+12-08 20:07:01.490  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.inputmethod.SpellCheckerForWorkPreferenceController
+12-08 20:07:01.491  1217  1229 V OnDeviceRecognitionPreferenceController: Recognition service with no settings activity: com.google.android.as/com.google.android.apps.miphone.aiai.app.AiAiSpeechRecognitionService.
+12-08 20:07:01.491  1217  1229 V OnDeviceRecognitionPreferenceController: Recognition service not in the same package as the default on-device recognizer: com.google.android.tts/com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService.
+12-08 20:07:01.491  1217  1229 V OnDeviceRecognitionPreferenceController: No speech recognition services with proper `recognition-service` meta-data found in the same package as the default on-device recognizer.
+12-08 20:07:01.496  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.ToggleAutoclickCustomSeekbarController
+12-08 20:07:01.496  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.ToggleAutoclickFooterPreferenceController
+12-08 20:07:01.510  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.DataSaverController
+12-08 20:07:01.510  1217  1229 W libc    : Access denied finding property "ro.vendor.aware_available"
+12-08 20:07:01.511  1217  1229 V SettingsSearchProvider: com.google.android.settings.aware.AwareSettings$1@1a1f39c tried to add an empty non-indexable key
+12-08 20:07:01.511  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AccessibilityButtonPreferenceController
+12-08 20:07:01.511  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AccessibilityShortcutPreferenceController
+12-08 20:07:01.511  1217  1229 D AssistGesture: mAssistOnly:false, isSupported:false, isSensorAvailable:false
+12-08 20:07:01.511  1217  1229 D AssistGesture: mAssistOnly:false, isSupported:false, isSensorAvailable:false
+12-08 20:07:01.511  1217  1229 V SettingsSearchProvider: com.android.settings.gestures.AssistGestureSettings$1@97f52b tried to add an empty non-indexable key
+12-08 20:07:01.511  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.pictureinpicture.PictureInPictureScreenPreferenceController
+12-08 20:07:01.514  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.WorkPolicyInfoPreferenceController
+12-08 20:07:01.530  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.interactacrossprofiles.InteractAcrossProfilesController
+12-08 20:07:01.530  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.AccessibilityUsagePreferenceController
+12-08 20:07:01.530  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.PrivacyHubPreferenceController
+12-08 20:07:01.530  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.CameraToggleController
+12-08 20:07:01.531  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.MicToggleController
+12-08 20:07:01.531  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.sound.MediaControlsLockScreenPreferenceController
+12-08 20:07:01.531  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.EnableContentCapturePreferenceController
+12-08 20:07:01.531  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.privacy.EnableContentCaptureWithServiceSettingsPreferenceController
+12-08 20:07:01.532  1217  1229 W PrefControllerMixin: Skipping updateNonIndexableKeys due to empty key com.android.settings.notification.LockScreenNotificationPreferenceController@7f1346
+12-08 20:07:01.533  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.applications.specialaccess.interactacrossprofiles.InteractAcrossProfilesController@c1eb907
+12-08 20:07:01.549  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.SecurityAdvancedSettingsController
+12-08 20:07:01.558  1217  1229 V SettingsSearchProvider: com.android.settings.backup.PrivacySettings$1@1091dd2 tried to add an empty non-indexable key
+12-08 20:07:01.559  1217  1229 V SettingsSearchProvider: com.android.settings.enterprise.EnterprisePrivacySettings$1@f6da5a0 tried to add an empty non-indexable key
+12-08 20:07:01.559  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.ConversationListSummaryPreferenceController
+12-08 20:07:01.559  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.BubbleSummaryNotificationPreferenceController
+12-08 20:07:01.559  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.notificationaccess.NotificationAccessController
+12-08 20:07:01.559  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.RedactNotificationPreferenceController
+12-08 20:07:01.561  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.RedactNotificationPreferenceController
+12-08 20:07:01.561  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.biometrics.face.FaceSettingsLockscreenBypassPreferenceController
+12-08 20:07:01.561  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.zen.ZenModePreferenceController
+12-08 20:07:01.561  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.ShowOnlyUnseenNotificationsOnLockscreenPreferenceController
+12-08 20:07:01.561  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.SnoozeNotificationPreferenceController
+12-08 20:07:01.562  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.BadgingNotificationPreferenceController
+12-08 20:07:01.562  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.PulseNotificationPreferenceController
+12-08 20:07:01.565  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.biometrics.face.FaceSettingsLockscreenBypassPreferenceController@44bc1ff
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.NetworkProviderSimsCategoryController
+12-08 20:07:01.567  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.network.NetworkProviderSimsCategoryController
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.NetworkProviderDownloadedSimsCategoryController
+12-08 20:07:01.567  1217  1229 W PrefCtrlListHelper: Cannot instantiate controller from reflection: com.android.settings.network.NetworkProviderDownloadedSimsCategoryController
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.slices.SlicePreferenceController
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.connecteddevice.AddDevicePreferenceController
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.connecteddevice.PreviouslyConnectedDevicePreferenceController
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.connecteddevice.AdvancedConnectedDeviceController
+12-08 20:07:01.567  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.connecteddevice.DiscoverableFooterPreferenceController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.CredentialManagementAppHeaderController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.CredentialManagementAppButtonsController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.CredentialManagementAppPolicyController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.widget.VideoPreferenceController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.DoubleTapScreenPreferenceController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.SpatialAudioPreferenceController
+12-08 20:07:01.568  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.notification.SpatialAudioWiredHeadphonesController
+12-08 20:07:01.572  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.hardwareinfo.DeviceModelPreferenceController
+12-08 20:07:01.572  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.hardwareinfo.SerialNumberPreferenceController
+12-08 20:07:01.572  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.hardwareinfo.HardwareRevisionPreferenceController
+12-08 20:07:01.573  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.CaptionFooterPreferenceController
+12-08 20:07:01.573  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.AccessibilityControlTimeoutFooterPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.enterprise.ManageDeviceAdminPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.enterprise.EnterprisePrivacyPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.enterprise.FinancedPrivacyPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.SimLockPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.EncryptionStatusPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.trustagent.ManageTrustAgentsPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.ScreenPinningPreferenceController
+12-08 20:07:01.581  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.ConfirmSimDeletionPreferenceController
+12-08 20:07:01.601  1217  4007 W MobileNetworkUtils: EuiccManager is not enabled.
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.AutoBrightnessPreferenceController
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.security.screenlock.LockScreenPreferenceController
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.ScreenTimeoutPreferenceController
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.DarkUIPreferenceController
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.ScreenSaverPreferenceController
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.TextReadingFragmentForDisplaySettingsController
+12-08 20:07:01.603  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.DisplayWhiteBalancePreferenceController
+12-08 20:07:01.604  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.NightDisplayPreferenceController
+12-08 20:07:01.604  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.ColorModePreferenceController
+12-08 20:07:01.604  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.SmartAutoRotatePreferenceController
+12-08 20:07:01.604  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.DeviceStateAutoRotateOverviewController
+12-08 20:07:01.604  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.ScreenResolutionController
+12-08 20:07:01.604  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.PeakRefreshRatePreferenceController
+12-08 20:07:01.605  1217  1229 D RefreshRatePrefCtr: DEFAULT_REFRESH_RATE : 60.0 mPeakRefreshRate : 60.0
+12-08 20:07:01.605  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.touch.TouchSensitivityPreferenceController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.interactacrossprofiles.InteractAcrossProfilesController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.enterprise.ManageDeviceAdminPreferenceController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.SystemAlertWindowPreferenceController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.zenaccess.ZenAccessController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.notificationaccess.NotificationAccessController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.pictureinpicture.PictureInPictureController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.premiumsms.PremiumSmsController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.DataSaverController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.vrlistener.EnabledVrListenersController
+12-08 20:07:01.612  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.applications.specialaccess.MoreSpecialAccessPreferenceController
+12-08 20:07:01.620  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.location.LocationInjectedServicesForWorkPreferenceController
+12-08 20:07:01.620  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.accessibility.MagnificationModePreferenceController
+12-08 20:07:01.621  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.AutoBrightnessDetailPreferenceController
+12-08 20:07:01.621  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.network.NetworkMobileProviderController
+12-08 20:07:01.623  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.biometrics.face.FaceSettingsLockscreenBypassPreferenceController
+12-08 20:07:01.623  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.users.AddUserWhenLockedPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.WalletPrivacyPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.ControlsPrivacyPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.ControlsTrivialPrivacyPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.CustomizableLockScreenQuickAffordancesPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.LockscreenClockPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.display.LockscreenWeatherPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.AmbientDisplayWhenToShowPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.AmbientDisplayAlwaysOnPreferenceController
+12-08 20:07:01.630  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.TapScreenGesturePreferenceController
+12-08 20:07:01.631  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.DoubleTapScreenPreferenceController
+12-08 20:07:01.631  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.gestures.PickupGesturePreferenceController
+12-08 20:07:01.631  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.display.AmbientDisplayNotificationsPreferenceController
+12-08 20:07:01.631  1217  1229 W PrefControllerMixin: Skipping updateNonIndexableKeys due to empty key com.android.settings.notification.LockScreenNotificationPreferenceController@afbc294
+12-08 20:07:01.631  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.biometrics.face.FaceSettingsLockscreenBypassPreferenceController@4f3213d
+12-08 20:07:01.659  1217  1229 D CustomizableLockScreenUtils: is_custom_lock_screen_quick_affordances_feature_enabled=0
+12-08 20:07:01.661  1217  1229 D CustomizableLockScreenUtils: is_custom_lock_screen_quick_affordances_feature_enabled=0
+12-08 20:07:01.671  1217  1229 D CustomizableLockScreenUtils: is_custom_lock_screen_quick_affordances_feature_enabled=0
+12-08 20:07:01.672  1217  1229 D CustomizableLockScreenUtils: is_custom_lock_screen_quick_affordances_feature_enabled=0
+12-08 20:07:01.673  1217  1229 D CustomizableLockScreenUtils: is_custom_lock_screen_quick_affordances_feature_enabled=0
+12-08 20:07:01.675  1217  1229 D CustomizableLockScreenUtils: is_custom_lock_screen_quick_affordances_feature_enabled=0
+12-08 20:07:01.676  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.gestures.TapScreenGesturePreferenceController@2d6a83
+12-08 20:07:01.676  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.gestures.DoubleTapScreenPreferenceController@e1c7400
+12-08 20:07:01.676  1217  1229 W SettingsPrefController: Skipping updateNonIndexableKeys, key already in list. com.android.settings.gestures.PickupGesturePreferenceController@5759439
+12-08 20:07:01.676  1217  1229 W libc    : Access denied finding property "ro.vendor.aware_available"
+12-08 20:07:01.676  1217  1229 V SettingsSearchProvider: com.google.android.settings.aware.AwareDisplaySettings$1@a522bdf tried to add an empty non-indexable key
+12-08 20:07:01.677  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.DeviceNamePreferenceController
+12-08 20:07:01.677  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.BrandedAccountPreferenceController
+12-08 20:07:01.677  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.PhoneNumberPreferenceController
+12-08 20:07:01.677  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.google.android.settings.warranty.WarrantyPreferenceController
+12-08 20:07:01.678  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.HardwareInfoPreferenceController
+12-08 20:07:01.678  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.imei.ImeiInfoPreferenceController
+12-08 20:07:01.678  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.firmwareversion.FirmwareVersionPreferenceController
+12-08 20:07:01.678  1217  1229 D PrefCtrlListHelper: Could not find Context-only controller for pref: com.android.settings.deviceinfo.BuildNumberPreferenceController
+12-08 20:07:01.681  5002  5060 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.681  5002  5060 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.681  5002  5060 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.681  5002  5060 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.710   488  1184 D CompatibilityChangeReporter: Compat change id reported: 135634846; UID 10156; state: DISABLED
+12-08 20:07:01.710   488  1184 D CompatibilityChangeReporter: Compat change id reported: 177438394; UID 10156; state: DISABLED
+12-08 20:07:01.710   488  1184 D CompatibilityChangeReporter: Compat change id reported: 135772972; UID 10156; state: DISABLED
+12-08 20:07:01.710   488  1184 D CompatibilityChangeReporter: Compat change id reported: 135754954; UID 10156; state: ENABLED
+12-08 20:07:01.710   488   535 D CompatibilityChangeReporter: Compat change id reported: 143937733; UID 10156; state: ENABLED
+12-08 20:07:01.719  5002  5108 W RemoteCallableBase: Null cursor. Cannot add index data for Uri: content://com.android.traceur/settings/indexables_xml_res
+12-08 20:07:01.719  5002  5108 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.724   289   289 D Zygote  : Forked child process 5111
+12-08 20:07:01.733   488   535 I ActivityManager: Start proc 5111:com.android.emergency/u0a156 for content provider {com.android.emergency/com.android.emergency.EmergencySearchIndexablesProvider}
+12-08 20:07:01.739  5002  5110 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.740  5002  5110 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.741  5002  5110 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.742  5002  5110 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.748  5111  5111 I droid.emergency: Using CollectorTypeCC GC.
+12-08 20:07:01.751  5111  5111 W droid.emergency: Unexpected CPU variant for x86: x86_64.
+12-08 20:07:01.751  5111  5111 W droid.emergency: Known variants: atom, sandybridge, silvermont, kabylake, default
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: Could not register for notifications with InnerTube: 
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: xvd: wrv: Precondition check failed.
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at xut.apply(Unknown Source:4)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at vws.p(PG:5)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at vws.b(PG:2)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at xuv.d(PG:4)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at acvk.c(PG:51)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at acvk.j(PG:38)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at acvk.d(PG:3)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at acvi.run(Unknown Source:2)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:463)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at qhq.run(PG:2)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at qic.run(PG:4)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.lang.Thread.run(Thread.java:1012)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: Caused by: wrv: Precondition check failed.
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at xtk.k(PG:5)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at wfa.f(PG:17)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at wfa.c(PG:1)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at wdz.run(PG:21)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at vvz.run(PG:11)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	... 1 more
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: Caused by: dlh
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	at wdz.run(PG:14)
+12-08 20:07:01.763  1724  2822 W YouTubeMusic: 	... 4 more
+12-08 20:07:01.770  5002  5108 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.786   399   406 I adbd    : jdwp connection from 5111
+12-08 20:07:01.787  5002  5108 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.788  5002  5108 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.794   488  1369 D CompatibilityChangeReporter: Compat change id reported: 168419799; UID 10156; state: DISABLED
+12-08 20:07:01.794   488  1369 D CompatibilityChangeReporter: Compat change id reported: 273564678; UID 10156; state: DISABLED
+12-08 20:07:01.815  5111  5111 D CompatibilityChangeReporter: Compat change id reported: 171979766; UID 10156; state: ENABLED
+12-08 20:07:01.897  5002  5123 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.911  5002  5109 W MetricsFeatureProvider: Disabled westworld logs writing!!!
+12-08 20:07:01.926  1534  1554 W fxb     : Unsupported: feature flag disabled.
+12-08 20:07:01.933  5002  5109 W MetricsFeatureProvider: Disabled westworld logs writing!!!
