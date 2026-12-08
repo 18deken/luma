@@ -40,7 +40,7 @@ case "$TARGET" in
     PM="-ffile-prefix-map=$ROOT=."   # no build-machine paths in the published library
     CC="$NBIN/clang --target=$TRIPLE -fPIC $PM"; CXX="$NBIN/clang++ --target=$TRIPLE -fPIC $PM"; AR="$NBIN/llvm-ar"; WEBPCC="$CC"
     D="$B/deps"; [ -f "$D/lib/libSDL2.so" ] || { echo "no $D/lib/libSDL2.so: run tools/androidtv/build-deps.sh $ABI first"; exit 1; }
-    TFLAGS="-DSB_ANDROIDTV=1 -DSTBI_NEON -D_FILE_OFFSET_BITS=64 -I$D/include -include $ROOT/src/platform/androidtv/compat.h -DSB_REPO=\"androidtv\" -DSB_PKG_PREFIX=\"stremio-origin-androidtv-\" -DSB_PKG_SUFFIX=\".apk\""   # updates: stremio-origin-androidtv-<x.y.z>-<abi>.apk from the Android TV releases (the name tools/androidtv/apk.sh gives)
+    TFLAGS="-DSB_ANDROIDTV=1 -DSTBI_NEON -D_FILE_OFFSET_BITS=64 -I$D/include -include $ROOT/src/platform/androidtv/compat.h -DSB_REPO=\"androidtv\" -DSB_PKG_PREFIX=\"atv-luma-\" -DSB_PKG_SUFFIX=\".apk\""   # updates: stremio-origin-androidtv-<x.y.z>-<abi>.apk from the Android TV releases (the name tools/androidtv/apk.sh gives)
     APPID="${APPID:-app.stremioorigin.tv}"   # (androidtv/app/build.gradle's applicationId)
     LIBS="-L$D/lib -lSDL2 -lGLESv2 -lEGL -llog -landroid -lz -lm -ldl -static-libstdc++"
     PLAT=androidtv ;;
