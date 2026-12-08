@@ -134,7 +134,7 @@ jobs:
             build/phone-armeabi-v7a/libsbengine.so
           key: engine-movil-${{ env.NDK_VERSION }}-${{ hashFiles('tools/build-engine.sh', 'movil/tools/engine/**', 'movil/src/core/sbengine.h') }}
 
-      - name: Torrent engine (phone: its own interface, with downloads)
+      - name: Torrent engine for the phone (its own interface, with downloads)
         run: |
           for t in arm64:arm64-v8a armv7:armeabi-v7a; do
             [ -f "build/phone-${t#*:}/libsbengine.so" ] && { echo "cached ${t#*:}"; continue; }
