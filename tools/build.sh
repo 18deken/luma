@@ -36,7 +36,7 @@ case "$TARGET" in
   atv-arm64|atv-armv7)   # Android TV: the NDK's clang, SDL2 and curl from tools/androidtv/build-deps.sh, API 21 and up
     case "$TARGET" in atv-arm64) ABI=arm64-v8a; TRIPLE=aarch64-linux-android21;; *) ABI=armeabi-v7a; TRIPLE=armv7a-linux-androideabi21;; esac
     B="$ROOT/build/atv-$ABI"; mkdir -p "$B/tp" "$B/obj"
-    NDK="${NDK:-$ORIGIN_BUILD/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    NDK="${NDK:-$ORIGIN_BUILD/android/sdk/ndk/27.2.12479018}"; HOST_TAG="${ANDROID_NDK_HOST_TAG:-linux-x86_64}"; NBIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
     PM="-ffile-prefix-map=$ROOT=."   # no build-machine paths in the published library
     CC="$NBIN/clang --target=$TRIPLE -fPIC $PM"; CXX="$NBIN/clang++ --target=$TRIPLE -fPIC $PM"; AR="$NBIN/llvm-ar"; WEBPCC="$CC"
     D="$B/deps"; [ -f "$D/lib/libSDL2.so" ] || { echo "no $D/lib/libSDL2.so: run tools/androidtv/build-deps.sh $ABI first"; exit 1; }
