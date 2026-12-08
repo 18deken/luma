@@ -1033,7 +1033,18 @@ static int key(int k) {
   else if (k == K_BACK) close_guide(); /* Skip: the guide closes */
   return 1;
 }
-static void click(int a, int b) { (void)a; (void)b; key(K_OK); }
+static void click(int a, int b) {
+  /* The guide was designed for a remote: its bottom hints show distinct OK,
+     Right (Next page) and Back (Skip) actions. A touchscreen has no such keys,
+     so route taps on those visible hint areas to the matching action. */
+  if (b >= BOTY - 105) {
+    float x = (float)a / SB_W;
+    if (app_rtl()) x = 1.0f - x;
+    if (x >= 0.855f) { key(K_BACK); return; }
+    if (x >= 0.665f) { key(K_RIGHT); return; }
+  }
+  key(K_OK);
+}
 /* the page's animation goes on by itself from one point to the next (the list's highlight follows), never restarting */
 static void follow(void) {
   if (!W.open || W.closing || W.n <= 0) return; const Page *p = &W.p[W.cur]; if (p->nb <= 1) return;
