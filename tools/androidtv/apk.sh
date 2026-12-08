@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The formatting is rough and I'm not going to bother. Pull requests that fix it are welcome; complaints without one help neither me nor the end user.
-# Builds the Stremio Origin Android TV APK into dist/: ONE APK holding both library sets (64-bit arm64-v8a and 32-bit
+# Builds the ATV Luma Android TV APK into dist/: ONE APK holding both library sets (64-bit arm64-v8a and 32-bit
 # armeabi-v7a); Android installs the one the device runs.
 # Usage: tools/androidtv/apk.sh [debug|release]   (after tools/build.sh atv-arm64 AND tools/build.sh atv-armv7: one target
 # per run of build.sh; the APK carries both, and stops when either is older than the code)
@@ -20,30 +20,17 @@ TOOLS="${ORIGIN_BUILD:-$HOME/origin-build}/android"
 KEYS="$TOOLS/keys"
 PROPS="$KEYS/tv.properties"
 
-export ANDROID_HOME="$TOOLS/sdk"
+export ANDROID_HOME="${ANDROID_HOME:-$TOOLS/sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-GRADLE="$TOOLS/gradle-8.11.1/bin/gradle"
+GRADLE="${GRADLE:-$(command -v gradle || true)}"
 
 [ -d "$ANDROID_HOME" ] || { echo "error: Android SDK not found at $ANDROID_HOME" >&2; exit 1; }
-[ -x "$GRADLE" ] || { echo "error: Gradle not found at $GRADLE" >&2; exit 1; }
+[ -n "$GRADLE" ] && [ -x "$GRADLE" ] || { echo "error: Gradle 8.11.1 not found on PATH (or set GRADLE)" >&2; exit 1; }
 
-# Gradle 8.11 / AGP 8.7 do not run on JDK 24+; pick a JDK 17-23 by real version.
-jdk_major() {
-  "$1/bin/java" -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -1
-}
-JDK=""
-for c in \
-  "$(brew --prefix openjdk 2>/dev/null || true)/libexec/openjdk.jdk/Contents/Home" \
-  "$(brew --prefix openjdk@17 2>/dev/null || true)/libexec/openjdk.jdk/Contents/Home" \
-  "$(/usr/libexec/java_home -v 23 2>/dev/null || true)" \
-  "$(/usr/libexec/java_home -v 17 2>/dev/null || true)"; do
-  [ -n "$c" ] && [ -x "$c/bin/java" ] || continue
-  major="$(jdk_major "$c")"
-  if [ "$major" -ge 17 ] && [ "$major" -le 23 ]; then JDK="$c"; break; fi
-done
-[ -n "$JDK" ] || { echo "error: no JDK 17-23 found (brew install openjdk@17)" >&2; exit 1; }
-export JAVA_HOME="$JDK"
-echo "JDK: $JAVA_HOME"
+# Gradle 8.11 / AGP 8.7 require JDK 17-23.
+JDK_MAJOR="$(java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | head -1)"
+[ -n "$JDK_MAJOR" ] && [ "$JDK_MAJOR" -ge 17 ] && [ "$JDK_MAJOR" -le 23 ] || { echo "error: JDK 17-23 required" >&2; exit 1; }
+echo "JDK: ${JAVA_HOME:-system PATH}"
 
 # Local SDK location for Gradle (never committed).
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$PHONE/local.properties"
@@ -76,11 +63,11 @@ done
 
 # Every library loads on Android 5 (API 21/22): nothing it needs may be missing from that system's own libraries
 # (kept in the private build folder, pulled once from an Android 5.1 image: android/api22/lib, lib64)
-OLD="$TOOLS/api22"; NM="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+OLD="$TOOLS/api22"; HOST_TAG="${ANDROID_NDK_HOST_TAG:-linux-x86_64}"; NM="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 if [ -d "$OLD" ]; then
   for ABI in arm64-v8a armeabi-v7a; do
     sys="$OLD/$([ $ABI = arm64-v8a ] && echo lib64 || echo lib)"
-    ls "$sys"/*.so >/dev/null 2>&1 || sys="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/darwin-x86_64/sysroot/usr/lib/$([ $ABI = arm64-v8a ] && echo aarch64-linux-android || echo arm-linux-androideabi)/21"   # (no system copy: the NDK's own Android 5.0 (API 21) libraries, what that system offers)
+    ls "$sys"/*.so >/dev/null 2>&1 || sys="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/$HOST_TAG/sysroot/usr/lib/$([ $ABI = arm64-v8a ] && echo aarch64-linux-android || echo arm-linux-androideabi)/21"   # (no system copy: the NDK's own Android 5.0 (API 21) libraries, what that system offers)
     ls "$sys"/*.so >/dev/null 2>&1 || { echo "error: no Android 5 reference for $ABI" >&2; exit 1; }
     # (|| true below: the NDK keeps a text file named libc++.so beside its libraries)
     defs=$(mktemp); for f in "$sys"/*.so "$JNI/$ABI"/*.so; do "$NM/llvm-nm" -D --defined-only --format=just-symbols "$f" 2>/dev/null || true; done | sed 's/@.*//' | sort -u > "$defs"
@@ -138,8 +125,8 @@ L64=$(unzip -Z1 "$SRC" | sed -n 's#^lib/arm64-v8a/##p' | sort | tr '\n' ' '); L3
 [ -n "$L64" ] && [ "$L64" = "$L32" ] || { echo "error: the APK's library sets differ: arm64-v8a [$L64] armeabi-v7a [$L32]" >&2; exit 1; }
 [ -z "$(unzip -Z1 "$SRC" | grep '^lib/' | grep -vE '^lib/(arm64-v8a|armeabi-v7a)/')" ] || { echo "error: the APK carries another processor's libraries" >&2; exit 1; }
 mkdir -p "$ROOT/dist"; rm -f "$ROOT/dist/stremio-origin-androidtv-"*"-$MODE.apk"
-DEST="$ROOT/dist/stremio-origin-androidtv-$VERSION-$MODE.apk"; cp "$SRC" "$DEST"
+DEST="$ROOT/dist/atv-luma-$VERSION-$MODE.apk"; cp "$SRC" "$DEST"
 echo "APK: $DEST ($(ls -lh "$DEST" | awk '{print $5}')), both processors: $L64"
 # a release: the files as published, the versioned one (the in-app update reads its name and checksum) and the same file
 # under a name that never changes (releases/latest/download/stremio-origin-androidtv.apk: the Downloader code's address)
-if [ "$MODE" = release ]; then P="$ROOT/dist/universal-$VERSION"; mkdir -p "$P"; cp "$DEST" "$P/stremio-origin-androidtv-$VERSION.apk"; cp "$DEST" "$P/stremio-origin-androidtv.apk"; echo "to publish: $P/stremio-origin-androidtv-$VERSION.apk and $P/stremio-origin-androidtv.apk (the same file)"; fi
+if [ "$MODE" = release ]; then P="$ROOT/dist/universal-$VERSION"; mkdir -p "$P"; cp "$DEST" "$P/atv-luma-$VERSION.apk"; cp "$DEST" "$P/atv-luma.apk"; echo "to publish: $P/stremio-origin-androidtv-$VERSION.apk and $P/stremio-origin-androidtv.apk (the same file)"; fi
