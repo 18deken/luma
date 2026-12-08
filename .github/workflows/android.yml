@@ -6,8 +6,8 @@
 #   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
 #                                      a release keystore (base64 of the .jks); without it the APK is a debug build
 #                                      signed with a debug key kept between runs, so updates install over each other
-# Not built here (optional, as in tools/androidtv/apk.sh): the torrent engine, the Dolby Vision converter and the
-# seek-preview decoder; the app runs without them (no torrents, no DV conversion, no seek previews).
+# The torrent engine (libtorrent) is built too, cached once made. Not built here (optional, as in tools/androidtv/apk.sh):
+# the Dolby Vision converter and the seek-preview decoder; the app runs without them.
 name: Android APK
 
 on:
@@ -74,6 +74,21 @@ jobs:
           tools/androidtv/build-deps.sh arm64-v8a
           tools/androidtv/build-deps.sh armeabi-v7a
 
+      - name: Cache the torrent engine
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/atv-arm64-v8a/libsbengine.so
+            build/atv-armeabi-v7a/libsbengine.so
+          key: engine-${{ env.NDK_VERSION }}-${{ hashFiles('tools/build-engine.sh', 'tools/engine/**') }}
+
+      - name: Torrent engine (libtorrent)
+        run: |
+          for t in arm64:arm64-v8a armv7:armeabi-v7a; do
+            [ -f "build/atv-${t#*:}/libsbengine.so" ] && { echo "cached ${t#*:}"; continue; }
+            ENGINE_JOBS=$(nproc) tools/build-engine.sh "atv-${t%%:*}"
+          done
+
       - name: Built-in keys
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -115,7 +130,7 @@ jobs:
           set -e
           for ABI in arm64-v8a armeabi-v7a; do
             J=androidtv/app/src/main/jniLibs/$ABI; mkdir -p "$J"; rm -f "$J"/*.so
-            cp build/atv-$ABI/deps/lib/libSDL2.so build/atv-$ABI/deps/lib/libcurl.so build/atv-$ABI/libmain.so "$J/"
+            cp build/atv-$ABI/deps/lib/libSDL2.so build/atv-$ABI/deps/lib/libcurl.so build/atv-$ABI/libmain.so build/atv-$ABI/libsbengine.so "$J/"
           done
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > androidtv/local.properties
           TASK=assemble$(echo "${MODE:0:1}" | tr a-z A-Z)${MODE:1}
