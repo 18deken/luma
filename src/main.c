@@ -466,8 +466,6 @@ int main(int argc, char **argv) {
         }
       }
       else if (e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP) {
-        static SDL_FingerID activeFinger = -1;
-        static int fingerPressed = 0;
         if (fingerPressed && e.tfinger.fingerId == activeFinger) {
           float x = e.tfinger.x * SB_W, y = e.tfinger.y * SB_H;
           app_pointer_move(x, y);
