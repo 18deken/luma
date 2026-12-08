@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: atv-luma-android-\${{ github.ref }}
+  group: atv-luma-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +24,7 @@ jobs:
       APPID: com.atvluma.androidtv
       API: "21"
       ANDROID_NDK_HOST_TAG: linux-x86_64
-      ORIGIN_BUILD: \${{ runner.temp }}/origin-build
+      ORIGIN_BUILD: ${{ runner.temp }}/origin-build
     steps:
       - name: Check out source
         uses: actions/checkout@v4
