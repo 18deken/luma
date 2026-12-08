@@ -156,7 +156,7 @@ const char *ACCENT_KEYS[28] = { "purple", "violet", "fuchsia", "pink", "rose", "
 static const uint32_t ACCENTS[28][4] = {
   { 0x8c5cff, 0xb794ff, 0xc9b8ff, 0x5b34e6 }, { 0xa855f7, 0xd8b4fe, 0xe9d5ff, 0x7e22ce }, { 0xd946ef, 0xf0abfc, 0xf5d0fe, 0xa21caf },
   { 0xec4899, 0xf9a8d4, 0xfbcfe8, 0xbe185d }, { 0xf43f5e, 0xfda4af, 0xfecdd3, 0xbe123c }, { 0xef4444, 0xfca5a5, 0xfecaca, 0xb91c1c },
-  { 0xf97316, 0xfdba74, 0xfed7aa, 0xc2410c }, { 0xf59e0b, 0xfcd34d, 0xfde68a, 0xb45309 }, { 0xeab308, 0xfde047, 0xfef08a, 0xa16207 },
+  { 0xf97316, 0xfdba74, 0xfed7aa, 0xc2410c }, { 0xe0a93b, 0xf0c766, 0xf7d88a, 0xc98a1e } /* (Luma: the logo's gold) */, { 0xeab308, 0xfde047, 0xfef08a, 0xa16207 },
   { 0x84cc16, 0xbef264, 0xd9f99d, 0x4d7c0f }, { 0x22c55e, 0x86efac, 0xbbf7d0, 0x15803d }, { 0x10b981, 0x6ee7b7, 0xa7f3d0, 0x047857 },
   { 0x14b8a6, 0x5eead4, 0xb5f5ea, 0x0f766e }, { 0x06b6d4, 0x67e8f9, 0xcffafe, 0x0e7490 }, { 0x0ea5e9, 0x7dd3fc, 0xbae6fd, 0x0369a1 },
   { 0x3b82f6, 0x93b4ff, 0xc4d6ff, 0x1d4ed8 }, { 0x6366f1, 0xa5b4fc, 0xc7d2fe, 0x4338ca },
@@ -204,7 +204,7 @@ static void accent_tick(float dt) {
   ACC = col_mix(accFrom[0], accTo[0], k); ACC2 = col_mix(accFrom[1], accTo[1], k); ACC3 = col_mix(accFrom[2], accTo[2], k); ACC_D = col_mix(accFrom[3], accTo[3], k); ACC_FG = col_mix(accFrom[4], accTo[4], k);
 }
 uint32_t acc_a(float a) { return col_alpha(ACC, a); }
-static const char *accent_mode(void) { const char *a = store_get("accent", "amber"); if (!strcmp(a, "duo")) a = "adaptive"; return a; }
+static const char *accent_mode(void) { return "amber"; } /* Luma: always the logo's gold; never a poster's colours (the setting is gone) */
 int accent_dynamic(void) { const char *a = accent_mode(); return !strcmp(a, "adaptive") || !strcmp(a, "logo"); }
 static const uint32_t *fixed_accent(void) { const char *a = accent_mode(); for (int i = 0; i < 28; i++) if (!strcmp(a, ACCENT_KEYS[i])) return ACCENTS[i]; return ACCENTS[0]; }
 /* a swatch made usable as an accent: its own hue and character, lightness/saturation brought into range */
@@ -815,7 +815,7 @@ static void bg_picture(const BgLayer *l, float alpha) {
   float u0, v0, u1, v1; img_cover_uv(l->aspect, SB_W / SB_H, 1, &u0, &v0, &u1, &v1);
   gfx_image(l->tex, 0, 0, SB_W, SB_H, 0, WHITE_A((int)(255 * 0.86f * alpha + 0.5f)), u0, v0, u1, v1);
 }
-static void bg_shading(int mode, float alpha) { vig_draw(mode, RGBA(12, 11, 17, (int)(255 * alpha + .5f)), SB_H); }
+static void bg_shading(int mode, float alpha) { vig_draw(mode, RGBA(18, 18, 20, (int)(255 * alpha + .5f)), SB_H); }
 /* a still backdrop as the pages draw theirs (a picture of a page: the guide's): the page's colour, the picture at its
    strength, the shading of a main page (detail 0) or a title page (1) */
 void bg_still(unsigned tex, float aspect, int detail) {
@@ -1327,7 +1327,7 @@ void app_ambient_at(float dx) { Orbs *o = orbs_app(); amb_own(1); gfx_offset_pus
 void app_ambient_cut(void) { tween_set(&ambA, 0); ambIn = 0; ambLastScr = SCR; } /* Settings swiped away to the page it was opened from: its glows left with it */
 void app_ambient_neighbor(float dx) { Orbs *o = orbs_app(); ambNb = 2; amb_own(1); gfx_offset_push(dx, 0); orbs_step(o, (float)DT, 0, 1, 2.6f); orbs_draw(o, 1); gfx_offset_pop(); amb_own(0); }
 #endif
-static void ambient_draw(void) {
+static void ambient_draw(void) { if (1) return; /* Luma: flat charcoal pages, no glows */
   int srch = SCR == SCR_SEARCH && !ambGuide, want = SCR == SCR_SET || srch || ambGuide == 1; Orbs *o = orbs_app();
 #ifdef SB_PHONE
   float pdx = 0; { extern float phone_tab_dx(int *nb); int nb; pdx = phone_tab_dx(&nb); }

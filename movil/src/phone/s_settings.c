@@ -54,7 +54,7 @@ static const Opt SKIPO[] = { { "auto", "Auto" }, { "show", "Show" }, { "off", "O
 static const Opt SPOILO[] = { { "off", "Off" }, { "blur", "Blur pictures" }, { "hide", "Blur pictures and text" } }; /* episodes not watched yet */
 static const Opt ASSO[] = { { "styled", "Styled" }, { "plain", "Plain" } };
 static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%" }, { "30", "30%" }, { "40", "40%" }, { "50", "50%" }, { "60", "60%" }, { "70", "70%" }, { "80", "80%" }, { "90", "90%" }, { "100", "100%" } };
-static const Opt ACCENTS[] = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
+static const Opt ACCENTS[] __attribute__((unused)) = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
 enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_N };
@@ -542,7 +542,7 @@ static float main_list(float y) {
       nav_row(y, "st_play", TINT_GREEN, T("Playback"), T("Best stream, next episode, seek step"), P_PLAY); y += RH;
       nav_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
       y += head(y, T("Screens")); grp(y, 2);
-      nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Accent colour"), P_LOOK); y += RH;
+      nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Spoilers"), P_LOOK); y += RH;
       { const char *cur = store_get("uiLang", "auto"); nav_row(y, "st_lang", TINT_TEAL, T("Language"), !strcmp(cur, "auto") ? T("Auto") : i18n_lang_name(cur), P_LANG); } y = grp_end();
       int sup = welcome_support_url()[0] != 0, gh = welcome_github_url()[0] != 0; y += head(y, T("Account and system")); grp(y, 3);
       { char n[16]; snprintf(n, sizeof n, "%d", sb_addon_on_count()); nav_row(y, "st_addon", TINT_PINK, T("Addons"), T1("{n} on", "n", n), P_ADDONS); y += RH; }
@@ -646,10 +646,9 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_AUDIO: title = T("Audio"); break; /* (gone: its one row is in Playback) */
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
-    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 2);
-      ch_row(y, T("Accent colour"), NULL, "accent", ACCENTS, N(ACCENTS), "amber"); y += RH;
+    case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 1); /* (Luma: no accent row: always the logo's gold) */
       ch_row(y, T("Spoilers"), NULL, "spoilers", SPOILO, N(SPOILO), "off"); y = grp_end();
-      { /* the colours: the two that follow the title (its logo, its artwork), then the twenty-eight (graphite last), in a centred grid of fives; held, a bubble of glass lifts over the colour under the finger and follows it across, picking as it goes */
+      if (0) { /* (Luma: no colour grid) the colours: the two that follow the title (its logo, its artwork), then the twenty-eight (graphite last), in a centred grid of fives; held, a bubble of glass lifts over the colour under the finger and follows it across, picking as it goes */
         int cols = 5; float d = (SB_W - 2 * PAD - 52 - (cols - 1) * 16) / cols; if (d > 70) d = 70; int total = 30, rowsN = (total + cols - 1) / cols; float h = 26 * 2 + rowsN * d + (rowsN - 1) * 16 + 30; grp_h(y, h);
         const char *cur = store_get("accent", "amber");
         for (int k = 0; k < total; k++) { float xx = gx + (gw - (cols * d + (cols - 1) * 16)) / 2 + (k % cols) * (d + 16), yy = y + 26 + (k / cols) * (d + 16); const char *key = k == 0 ? "logo" : k == 1 ? "adaptive" : ACCENT_KEYS[k - 2]; int on = !strcmp(cur, key);

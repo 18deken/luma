@@ -2,8 +2,8 @@
 
 ## En Android TV, Google TV o Fire TV
 1. En la TV, instala **Downloader** (de AFTVnews) desde la tienda.
-2. Abre Downloader y escribe esta dirección, luego elige **Go**:
-   `https://github.com/18deken/luma/releases/latest/download/luma-tv.apk`
+2. Abre Downloader, escribe el código **4371976** y elige **Go**.
+   (Es lo mismo que la dirección `https://github.com/18deken/luma/releases/latest/download/luma-tv.apk`: siempre baja la versión más nueva.)
 3. **Instala.** Si Android lo pide, permite que Downloader instale apps desconocidas y vuelve a intentarlo.
 4. Abre **Luma** e inicia sesión con tu cuenta de Stremio.
 

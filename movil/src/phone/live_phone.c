@@ -86,7 +86,7 @@ static void state_mark(const char *id, float x, float y, float r, int playing) {
   float mk = (float)((app_now() - MK[mi].at) / 0.35); mk = mk < 0 ? 0 : mk > 1 ? 1 : mk; mk = mk * mk * (3 - 2 * mk); if (mk <= 0.003f || !st) return;
   gfx_opacity_push(mk);
   if (st > 0) live_dot(x, y, r);
-  else { gfx_circle(x, y, r * 1.9f, RGBA(12, 11, 17, 170)); off_sign(x - r * 1.4f, y - r * 1.4f, r * 2.8f, RGBA(12, 11, 17, 255)); }
+  else { gfx_circle(x, y, r * 1.9f, RGBA(18, 18, 20, 170)); off_sign(x - r * 1.4f, y - r * 1.4f, r * 2.8f, RGBA(18, 18, 20, 255)); }
   gfx_opacity_pop(); }
 
 /* ---- the catalogs as tabs (pointing at core's channels; the favourites and recent ones their own small copies) ---- */
@@ -200,8 +200,8 @@ static void pg_tile(const LiveCh *c, float x, float y, float w, float h, int sel
   gfx_scale_push(s, s, cx, cy);
   ch_face(c, x, y, w, h, r, 0.62f, 0.56f, 22);
   state_mark(c->id, x + 16, y + 16, 5, is_playing(c->id));
-  if (live_pinned(c->id)) { gfx_circle(x + w - 20, y + 20, 14, RGBA(12, 11, 17, 190)); icon_draw("star", x + w - 29, y + 11, 18, GOLD); }
-  if (is_playing(c->id)) { gfx_rrect(x + w - 44, y + h - 32, 32, 22, 8, RGBA(12, 11, 17, 190)); eq_bars(x + w - 38, y + h - 28, 14, ACC2); }
+  if (live_pinned(c->id)) { gfx_circle(x + w - 20, y + 20, 14, RGBA(18, 18, 20, 190)); icon_draw("star", x + w - 29, y + 11, 18, GOLD); }
+  if (is_playing(c->id)) { gfx_rrect(x + w - 44, y + h - 32, 32, 22, 8, RGBA(18, 18, 20, 190)); eq_bars(x + w - 38, y + h - 28, 14, ACC2); }
   if (sel) gfx_ring_out(x, y, w, h, r, 3, ACC2);
   if (hold > 0) hold_trace_draw(x, y, w, h, r, ease_apply(EASE_IN_OUT, hold));
   gfx_scale_pop(); }

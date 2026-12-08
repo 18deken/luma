@@ -329,7 +329,7 @@ static void draw(void) {
   float melt = btr_melt();
   /* the shade that keeps the grid readable over the backdrop */
   if (melt > 0) gfx_opacity_push(1 - melt);
-  gfx_rrect_v(0, 0, SB_W, 380, 0, RGBA(12, 11, 17, 0), RGBA(12, 11, 17, 89)); gfx_rrect_v(0, 380, SB_W, 220, 0, RGBA(12, 11, 17, 89), RGBA(12, 11, 17, 235)); gfx_rect(0, 600, SB_W, SB_H - 600, RGBA(12, 11, 17, 235));
+  gfx_rrect_v(0, 0, SB_W, 380, 0, RGBA(18, 18, 20, 0), RGBA(18, 18, 20, 89)); gfx_rrect_v(0, 380, SB_W, 220, 0, RGBA(18, 18, 20, 89), RGBA(18, 18, 20, 235)); gfx_rect(0, 600, SB_W, SB_H - 600, RGBA(18, 18, 20, 235));
   if (melt > 0) { gfx_opacity_pop(); gfx_opacity_push(1 - 0.4f * melt); }
   /* the head: the new title over the one it replaces, crossfading; facts that came late over the earlier ones */
   { float k = L.headIn.on ? ease_apply(EASE_CSS_EASE, timer_x(&L.headIn)) : 1;

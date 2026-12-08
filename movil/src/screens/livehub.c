@@ -213,10 +213,10 @@ static void tile(const LiveCh *it, float x, float y, int f, float k, int playing
     int mi = hh & 255; if (strcmp(MK[mi].id, it->id) || MK[mi].st != st) { snprintf(MK[mi].id, sizeof MK[mi].id, "%s", it->id); MK[mi].st = st; MK[mi].at = app_now(); }
     float mk = (float)((app_now() - MK[mi].at) / 0.35); mk = mk < 0 ? 0 : mk > 1 ? 1 : mk; mk = mk * mk * (3 - 2 * mk); gfx_opacity_push(mk);
     if (st > 0) live_dot(x + 18, y + 18, 5);
-    else if (st < 0) { gfx_circle(x + 18, y + 18, 9, RGBA(12, 11, 17, 170)); gfx_ring(x + 18 - 6, y + 18 - 6, 12, 12, 6, 1.6f, WHITE_A(150)); for (int q = 0; q <= 6; q++) { float t = q / 6.f; gfx_circle(x + 18 - 5 + 10 * t, y + 18 + 5 - 10 * t, 1.0f, WHITE_A(170)); } }
+    else if (st < 0) { gfx_circle(x + 18, y + 18, 9, RGBA(18, 18, 20, 170)); gfx_ring(x + 18 - 6, y + 18 - 6, 12, 12, 6, 1.6f, WHITE_A(150)); for (int q = 0; q <= 6; q++) { float t = q / 6.f; gfx_circle(x + 18 - 5 + 10 * t, y + 18 + 5 - 10 * t, 1.0f, WHITE_A(170)); } }
     gfx_opacity_pop(); }
-  if (live_pinned(it->id)) { gfx_circle(x + TW - 22, y + 22, 15, RGBA(12, 11, 17, 190)); icon_draw("star", x + TW - 32, y + 12, 20, RGB(0xf5, 0xc5, 0x18)); } /* a favourite: its star */
-  if (playing) { gfx_rrect(x + TW - 46, y + TH - 34, 34, 24, 8, RGBA(12, 11, 17, 190)); eq_bars(x + TW - 40, y + TH - 30, 16, ACC2); }
+  if (live_pinned(it->id)) { gfx_circle(x + TW - 22, y + 22, 15, RGBA(18, 18, 20, 190)); icon_draw("star", x + TW - 32, y + 12, 20, RGB(0xf5, 0xc5, 0x18)); } /* a favourite: its star */
+  if (playing) { gfx_rrect(x + TW - 46, y + TH - 34, 34, 24, 8, RGBA(18, 18, 20, 190)); eq_bars(x + TW - 40, y + TH - 30, 16, ACC2); }
   if (f) { gfx_ring_out(x, y, TW, TH, 18, 3, ACC2); float hp = H.inPlayer ? (H.okDown && !H.holdFired ? app_hold_k(H.okAt) : 0) : app_hold_progress(); if (hp > 0) hold_trace_draw(x, y, TW, TH, 18, ease_apply(EASE_IN_OUT, hp)); } /* (held: the line runs round it, as on Home) */
   gfx_scale_pop();
   text_draw(it->name, x + 4, y + TH + 14 + 8 * k, 23, f ? 700 : 600, f ? WHITE_A(255) : WHITE_A(190), 0, TW - 8, ALIGN_LEFT);

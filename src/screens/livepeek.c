@@ -167,7 +167,7 @@ void lpk_draw(const char *id, const char *logo, float x, float y, float W, float
   { static float ok; int off = id && (live_reach(id) < 0 || (mine && K.failed)); ok += ((off ? 1.f : 0.f) - ok) * fminf(1, app_dt() * 6); /* off air: said in the box too, under the logo */
     if (ok > 0.003f && !flush) { gfx_opacity_push(a * ok); const float is = 40; float tw = text_width(T("Off air"), 24, 700, 0.3f), tot = is + 12 + tw, ox = x + W / 2 - tot / 2, oy = y + H * 0.78f;
       uint32_t g = WHITE_A(170); icon_draw("wn_live", ox, oy - is / 2, is, g);
-      for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ox + 5 + (is - 10) * t, oy + is / 2 - 5 - (is - 10) * t, 3.6f, RGB(12, 11, 17)); }
+      for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ox + 5 + (is - 10) * t, oy + is / 2 - 5 - (is - 10) * t, 3.6f, RGB(18, 18, 20)); }
       for (int i = 0; i <= 14; i++) { float t = i / 14.f; gfx_circle(ox + 5 + (is - 10) * t, oy + is / 2 - 5 - (is - 10) * t, 1.7f, g); }
       text_draw(T("Off air"), ox + is + 12, oy - text_line_height(24) / 2, 24, 700, WHITE_A(200), 0.3f, 0, ALIGN_LEFT); gfx_opacity_pop(); } }
   if (v > 0.003f) gfx_hole(x, y, W, H, R, v); /* the video plane shows through, under the window (the Mac preview: its picture, drawn there) */

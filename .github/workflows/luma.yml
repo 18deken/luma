@@ -252,7 +252,7 @@ jobs:
           body: |
             **Luma ${{ steps.ver.outputs.version }}**
 
-            - Android TV: `luma-tv-${{ steps.ver.outputs.version }}.apk`
+            - Android TV: `luma-tv-${{ steps.ver.outputs.version }}.apk` (en Downloader: código **4371976**)
             - Celular y tablet: `luma-movil-${{ steps.ver.outputs.version }}-arm64-v8a.apk` (casi todos) o `-armeabi-v7a.apk` (equipos de 32 bits antiguos)
 
             Se instala encima de la versión anterior. Las apps ya instaladas avisan de esta actualización.

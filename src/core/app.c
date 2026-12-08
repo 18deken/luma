@@ -159,7 +159,7 @@ static const uint32_t ACCENTS[18][4] = {
   { 0xf43f5e, 0xfda4af, 0xfecdd3, 0xbe123c },
   { 0xef4444, 0xfca5a5, 0xfecaca, 0xb91c1c },
   { 0xf97316, 0xfdba74, 0xfed7aa, 0xc2410c },
-  { 0xf59e0b, 0xfcd34d, 0xfde68a, 0xb45309 },
+  { 0xe0a93b, 0xf0c766, 0xf7d88a, 0xc98a1e } /* (Luma: the logo's gold) */,
   { 0xeab308, 0xfde047, 0xfef08a, 0xa16207 },
   { 0x84cc16, 0xbef264, 0xd9f99d, 0x4d7c0f },
   { 0x22c55e, 0x86efac, 0xbbf7d0, 0x15803d },
@@ -193,7 +193,7 @@ static void accent_tick(float dt) {
   ACC = col_mix(accFrom[0], accTo[0], k); ACC2 = col_mix(accFrom[1], accTo[1], k); ACC3 = col_mix(accFrom[2], accTo[2], k); ACC_D = col_mix(accFrom[3], accTo[3], k); ACC_FG = col_mix(accFrom[4], accTo[4], k);
 }
 uint32_t acc_a(float a) { return col_alpha(ACC, a); }
-static const char *accent_mode(void) { const char *a = store_get("accent", "amber"); if (!strcmp(a, "duo")) a = "adaptive"; return a; }
+static const char *accent_mode(void) { return "amber"; } /* Luma: always the logo's gold; never a poster's colours (the setting is gone) */
 int accent_dynamic(void) { const char *a = accent_mode(); return !strcmp(a, "adaptive") || !strcmp(a, "logo"); }
 static const uint32_t *fixed_accent(void) { const char *a = accent_mode(); for (int i = 0; i < 18; i++) if (!strcmp(a, ACCENT_KEYS[i])) return ACCENTS[i]; return ACCENTS[0]; }
 /* a swatch made usable as an accent: its own hue and character, lightness/saturation brought into range */
@@ -762,7 +762,7 @@ static void bg_picture(const BgLayer *l, float alpha) {
   float u0, v0, u1, v1; img_cover_uv(l->aspect, SB_W / SB_H, 1, &u0, &v0, &u1, &v1);
   gfx_image(l->tex, 0, 0, SB_W, SB_H, 0, WHITE_A((int)(255 * 0.86f * alpha + 0.5f)), u0, v0, u1, v1);
 }
-static void bg_shading(int mode, float alpha) { vig_draw(mode, RGBA(12, 11, 17, (int)(255 * alpha + .5f)), SB_H); }
+static void bg_shading(int mode, float alpha) { vig_draw(mode, RGBA(18, 18, 20, (int)(255 * alpha + .5f)), SB_H); }
 /* a still backdrop as the pages draw theirs (a picture of a page: the guide's): the page's colour, the picture at its
    strength, the shading of a main page (detail 0) or a title page (1) */
 void bg_still(unsigned tex, float aspect, int detail) {
@@ -1192,7 +1192,7 @@ static int ambGuide; static Tween ambA; static int ambIn;
 void app_ambient_guide(int mode) { ambGuide = mode; }
 /* the phone's words landed: the glows surge in towards the middle and spring back */
 void app_glow_kick(void) { orbs_pulse(ORB_PHONE, 1); }
-static void ambient_draw(void) {
+static void ambient_draw(void) { if (1) return; /* Luma: flat charcoal pages, no glows */
   int srch = SCR == SCR_SEARCH && !ambGuide, want = SCR == SCR_SET || srch || ambGuide == 1; Orbs *o = orbs_app();
   if (want && !ambIn) { ambIn = 1; if (ambA.v < 0.02f) orbs_place(o, srch, 4); } /* arriving: out of the middle, wide, to their corners */
   if (!want) ambIn = 0;

@@ -14,6 +14,8 @@
 #include "ui/widgets.h"
 #include "ui/orbs.h"
 #include "core/coll.h"
+#include "core/net.h"
+#include "ui/qr.h"
 #include <math.h>
 
 /* ---- Library ---- */
@@ -472,20 +474,59 @@ static const Item *q_focused(void) { return Q.fr >= 0 && Q.fr < Q.nd && Q.fi < Q
 Screen phSearch = { q_enter, q_leave, q_key, q_tick, q_draw, q_focused, NULL, q_text, NULL };
 
 /* ---- sign-in ---- */
-static struct { char email[128], pass[128]; int field, busy, errF; double errAt; char err[200]; } G; /* errF: where the error shows: 0 under Email, 1 under Password, 2 under Continue */
+static struct { char email[128], pass[128]; int field, busy, errF; double errAt; char err[200];
+  int codeMode, codeReady, codeFail, renewing, finishing; char code[16], link[256]; double codeAt, pollAt; unsigned pollReq; } G; /* errF: where the error shows: 0 under Email, 1 under Password, 2 under Continue. codeMode: Luma's sign-in with a code (link.stremio.com), for accounts made with Facebook or Apple */
 static void on_lib(int changed, void *ud) { (void)changed; (void)ud; app_refresh_boards(); }
 static void on_addons(int changed, void *ud) { (void)changed; (void)ud; }
 static void g_error(int f, const char *msg) { G.errF = f; G.errAt = app_now(); snprintf(G.err, sizeof G.err, "%s", msg); pplat_haptic_k(HK_THUD, 1); }
 static int has(const char *s, const char *w) { for (; s && *s; s++) if (!strncasecmp(s, w, strlen(w))) return 1; return 0; }
+static void signed_in(void);
 static void on_login(int ok, const char *err, void *ud) { (void)ud; G.busy = 0;
   if (!ok) { if (has(err, "No connection")) g_error(2, T("No connection. Check your internet and try again."));
     else if (has(err, "pass")) g_error(1, T("Wrong password"));
     else if (has(err, "user") || has(err, "email") || has(err, "found")) g_error(0, T("No account with this email"));
     else g_error(2, err && *err ? err : T("Could not sign in. Try again.")); return; }
-  phone_keyboard(0); if (!store_node("lib") || !cJSON_GetArraySize(store_node("lib"))) { store_set("accent", "amber"); accent_apply(); } /* an account signed in: its colours from each title's logo, to begin with */ sb_sync_addons(on_addons, NULL); sb_pull_library(on_lib, NULL); app_go(SCR_HOME, NULL, 1); }
+  signed_in(); }
 static void go_act(int a, int b) { (void)b; if (a == 1) { phone_keyboard(0); app_go(SCR_HOME, NULL, 1); return; } if (G.busy) return; G.err[0] = 0;
   { const char *at = strchr(G.email, '@'); if (!G.email[0]) { g_error(0, T("Enter your email")); return; } if (!at || at == G.email || !strchr(at, '.')) { g_error(0, T("That email doesn\u2019t look right")); return; } }
   if (!G.pass[0]) { g_error(1, T("Enter your password")); return; } G.busy = 1; phone_keyboard(0); sb_login(G.email, G.pass, on_login, NULL); }
+/* ---- sign in with a code (Luma): link.stremio.com gives a code; the person opens its page (here, in the browser, or
+   on any other device by its QR), signs in there however their account does (Facebook, Apple, Google, email) and
+   approves; the page's answer carries the account's key, as the TV's sign-in does ---- */
+static void code_renew(const char *why);
+static void on_code_user(int ok, const char *err, void *ud) { (void)ud; G.finishing = 0;
+  if (!ok) { G.codeMode = 0; g_error(2, err && *err ? err : T("Could not sign in. Try again.")); return; }
+  G.codeMode = 0; signed_in(); }
+static void on_code_read(int status, const unsigned char *body, size_t len, void *ud) {
+  (void)len; (void)ud; G.pollReq = 0; if (!G.codeMode || G.finishing) return;
+  if (status == 404 || status == 410 || status == 400) { code_renew("the code expired"); return; }
+  if (status != 200) return;
+  cJSON *j = net_json(body); if (!j) return;
+  if (js_obj(j, "error") || js_str(j, "error", NULL)) { cJSON_Delete(j); return; } /* (not approved yet: a waiting code answers with an error too) */
+  const cJSON *r = js_obj(j, "result"); const char *ak = js_str(r, "authKey", NULL); if (!ak) ak = js_str(r, "auth_key", NULL);
+  if (ak && *ak) { char k[256]; snprintf(k, sizeof k, "%s", ak); cJSON_Delete(j); fprintf(stderr, "[login] signed in with a code\n"); G.finishing = 1; sb_finish_login(k, on_code_user, NULL); return; }
+  cJSON_Delete(j); }
+static void on_code_create(int status, const unsigned char *body, size_t len, void *ud) {
+  (void)len; (void)ud; cJSON *j = status == 200 ? net_json(body) : NULL;
+  const char *code = js_str(j, "code", NULL), *link = js_str(j, "link", NULL);
+  if (!code || !*code) { if (G.renewing) { G.renewing = 0; G.codeAt = app_now() - 200; } else G.codeFail = 1; cJSON_Delete(j); return; }
+  G.renewing = 0; G.codeFail = 0; G.codeAt = app_now(); snprintf(G.code, sizeof G.code, "%s", code); snprintf(G.link, sizeof G.link, "%s", link ? link : "");
+  if (!G.link[0]) snprintf(G.link, sizeof G.link, "https://link.stremio.com/%s", code);
+  G.codeReady = 1; G.pollAt = app_now() + 2.5; cJSON_Delete(j); }
+static void code_renew(const char *why) { if (G.renewing || !G.codeMode) return; G.renewing = 1; fprintf(stderr, "[login] a new sign-in code (%s)\n", why); net_get("https://link.stremio.com/api/create", on_code_create, NULL); }
+static void code_start(void) { G.codeMode = 1; G.codeReady = 0; G.codeFail = 0; G.renewing = 0; G.finishing = 0; G.err[0] = 0; phone_keyboard(0); net_get("https://link.stremio.com/api/create", on_code_create, NULL); }
+static void code_tick(void) { /* (from the page's drawing: polls while the code is up, a new code before it runs out) */
+  if (!G.codeMode || !G.codeReady || G.finishing) return; double now = app_now();
+  if (now - G.codeAt > 240) code_renew("4 minutes");
+  if (!G.pollReq && now >= G.pollAt) { char u[320]; snprintf(u, sizeof u, "https://link.stremio.com/api/read?code=%s", G.code); G.pollReq = net_get(u, on_code_read, NULL); G.pollAt = now + 3; } }
+static void code_act(int a, int b) { (void)b;
+  if (a == 0) { code_start(); return; }                                   /* Sign in with a code */
+  if (a == 1) { G.codeMode = 0; return; }                                 /* back to email and password */
+  if (a == 2 && G.codeReady) { pplat_open_url(G.link); return; }          /* its page, in the browser */
+  if (a == 3) { code_start(); return; } }                                 /* try again */
+static void signed_in(void) {
+phone_keyboard(0); if (!store_node("lib") || !cJSON_GetArraySize(store_node("lib"))) { store_set("accent", "amber"); accent_apply(); } /* an account signed in: its colours from each title's logo, to begin with */ sb_sync_addons(on_addons, NULL); sb_pull_library(on_lib, NULL); app_go(SCR_HOME, NULL, 1);
+}
 static void g_changed(void) { if (G.err[0] && (G.errF == G.field || G.errF == 2)) G.err[0] = 0; } /* (typing again: the error goes) */
 static TEd gE, gP; static TEd *g_ed(void) { if (!gE.s) { gE.changed = gP.changed = g_changed; gE.s = G.email; gE.cap = sizeof G.email; gE.lower = 1; gE.kind = TED_EMAIL; gE.maxCh = 0; gP.kind = TED_PASS; gP.s = G.pass; gP.cap = sizeof G.pass; } return G.field ? &gP : &gE; }
 static void field2_act(int a, int b) { (void)b; G.field = a; phone_keyboard(1); }
@@ -510,17 +551,37 @@ static void g_field(float x, float y, float w, const char *value, const char *hi
   char shown[400]; if (secret) { int n = 0; for (const char *p = value; *p && n < 80; p++) if ((*p & 0xc0) != 0x80) { memcpy(shown + n * 3, "\xe2\x80\xa2", 3); n++; } shown[n * 3] = 0; } else snprintf(shown, sizeof shown, "%s", value);
   float h = 84, ty = y + h / 2 - text_line_height(F_BODY + 2) / 2.0f, tw = 0;
   (void)shown; (void)ty; (void)tw; g_ed(); if (ted_field(idx ? &gP : &gE, x, y, w, h, F_BODY + 2, 500, TXT, hint, WHITE_A(110), focused, secret)) field2_act(idx, 0);
-  gfx_rect(x, y + h - 2, w, 2, WHITE_A(40)); if (bad) gfx_rect(x, y + h - 2, w, 2, RGB(0xff, 0x8a, 0x80)); else if (focused) gfx_rect(x, y + h - 2, w, 2, 0xffb794ffu);
+  gfx_rect(x, y + h - 2, w, 2, WHITE_A(40)); if (bad) gfx_rect(x, y + h - 2, w, 2, RGB(0xff, 0x8a, 0x80)); else if (focused) gfx_rect(x, y + h - 2, w, 2, ACC2 | 0xff000000u);
   gfx_offset_pop(); }
 /* words you can tap, quiet */
 static float g_link(float x, float y, const char *label, int px, int align, HitFn act, int a) {
   float w = text_width(label, px, 600, 0), h = 60, x0 = align == ALIGN_END ? x - w : x; int pr = press_k(x0 - 12, y, w + 24, h) > 0.3f;
   text_draw(label, x0, y + h / 2 - text_line_height(px) / 2.0f, px, 600, WHITE_A(pr ? 255 : 175), 0, 0, ALIGN_LEFT); hit_act(x0 - 12, y, w + 24, h, act, a, 0); return w; }
 static void kb_off_act(int a, int b) { (void)a; (void)b; phone_keyboard(0); }
+/* the code's page part: the code, the button to its page, what to do there, a QR for another device; the way back */
+static void code_panel(float X, float y, float W, float t) {
+  float k = ease_apply(EASE_OUT, (t - 0.16f) / 0.7f); gfx_offset_push(0, 22 * (1 - k));
+  if (G.finishing || (!G.codeReady && !G.codeFail)) { spinner(X + 20, y + 30, 16); text_draw(G.finishing ? T("Signing in…") : T("Getting a code…"), X + 52, y + 30 - text_line_height(F_BODY) / 2.0f, F_BODY, 600, TXT2, 0, 0, ALIGN_LEFT); y += 90; }
+  else if (G.codeFail) { text_draw_wrapped(T("Could not get a code. Check your internet."), X, y, W, 2, F_BODY, 600, RGB(0xff, 0x8a, 0x80), 0, ALIGN_START, text_line_height(F_BODY) + 6); y += 2 * (text_line_height(F_BODY) + 6) + 10;
+    g_link(X, y, T("Try again"), F_BODY, ALIGN_START, code_act, 3); y += 84; }
+  else {
+    text_draw(T("Your code"), X, y, F_SMALL, 650, TXT3, 1, 0, ALIGN_LEFT); y += text_line_height(F_SMALL) + 8;
+    text_draw(G.code, X, y, 92, 800, BRAND_GOLD, 14, 0, ALIGN_LEFT); y += 120;
+    { const char *lb = T("Open the sign-in page"); float h = 84, tw = text_width(lb, F_BODY + 1, 750, 0), w = fminf(W, 40 + tw + 40); float pk = press_k(X, y, w, h);
+      gfx_scale_push(1 - 0.04f * pk, 1 - 0.04f * pk, X + w / 2, y + h / 2);
+      gfx_rrect_v(X, y, w, h, h / 2, BRAND_GOLD, RGB(0xc9, 0x8a, 0x1e));
+      text_draw(lb, X + w / 2, y + h / 2 - text_line_height(F_BODY + 1) / 2.0f, F_BODY + 1, 750, RGB(0x1a, 0x14, 0x05), 0, 0, ALIGN_CENTER);
+      gfx_scale_pop(); hit_act(X, y, w, h, code_act, 2, 0); y += h + 26; }
+    { float lh = text_line_height(F_SMALL) + 6; int n = text_draw_wrapped(T("Sign in there with your Stremio account (Facebook, Apple, Google or email) and approve. Luma continues by itself."), X, y, W, 4, F_SMALL, 500, TXT2, 0, ALIGN_START, lh); y += n * lh + 26; }
+    { float q = fminf(260, W * 0.6f); if (y + q + 140 < SB_H - INS_B) { gfx_rrect(X, y, q, q, 22, WHITE_A(255)); qr_draw(G.link, X + 14, y + 14, q - 28, 8, 8);
+        text_draw_wrapped(T("Or scan it with another phone or computer"), X + q + 24, y + q / 2 - 40, W - q - 24, 3, F_SMALL, 500, TXT3, 0, ALIGN_START, text_line_height(F_SMALL) + 6); y += q + 24; } }
+  }
+  g_link(X, y, T("Use email and password"), F_SMALL, ALIGN_START, code_act, 1);
+  gfx_offset_pop(); }
 static void g_draw(void) {
-  float t = (float)(app_now() - gT0), in = ease_apply(EASE_OUT, t / 0.7f);
+  float t = (float)(app_now() - gT0), in = ease_apply(EASE_OUT, t / 0.7f); code_tick();
   gfx_rect(0, 0, SB_W, SB_H, PAGE);
-  { orbs_step(&gOrbs, app_dt(), 0, 1, 2.2f); Orbs w = gOrbs; for (int i = 0; i < 2; i++) { float ph = i * 2.1f; w.p[i][0] += sinf(t * 0.55f + ph) * SB_W * 0.07f; w.p[i][1] += cosf(t * 0.43f + ph * 1.3f) * SB_H * 0.05f; } /* the start screen's glows, drifting on */
+  if (0) { orbs_step(&gOrbs, app_dt(), 0, 1, 2.2f); Orbs w = gOrbs; for (int i = 0; i < 2; i++) { float ph = i * 2.1f; w.p[i][0] += sinf(t * 0.55f + ph) * SB_W * 0.07f; w.p[i][1] += cosf(t * 0.43f + ph * 1.3f) * SB_H * 0.05f; } /* the start screen's glows, drifting on */
     uint32_t sv[4] = { ACC, ACC2, ACC3, ACC_D }; ACC = 0xff8c5cffu; ACC2 = 0xffb794ffu; ACC3 = 0xffc9b8ffu; ACC_D = 0xff5b34e6u; orbs_draw(&w, 1); ACC = sv[0]; ACC2 = sv[1]; ACC3 = sv[2]; ACC_D = sv[3]; }
   ph_glass_grab_liquid(); /* the glows under the mark's glass */
   int typing = SDL_IsTextInputActive() || phone_keyboard_on(); float X = PAD + 8, W = SB_W - 2 * X; /* (the system's own field: SDL's input never starts, the keyboard's state says it) */
@@ -538,6 +599,7 @@ static void g_draw(void) {
     text_draw(T("Sign in"), X, y, 76, 800, WHITE_A(255), -2.2f, W, ALIGN_START); y += 96;
     text_draw(T("Use your Stremio account"), X, y, F_BODY, 500, TXT2, 0, W, ALIGN_START); y += 84; gfx_offset_pop(); }
   if (side) { X = SB_W * 0.5f + 24; W = SB_W - X - PAD - 8; y = KB_H > 0 ? INS_T + 24 : fmaxf(INS_T + 24, (SB_H - 330) / 2); } /* (the form on the right half: centred, or at the top with the keyboard up) */
+  if (G.codeMode) code_panel(X, y, W, t); else
   { float k = ease_apply(EASE_OUT, (t - 0.16f) / 0.7f); gfx_offset_push(0, 22 * (1 - k));
     static float rm[2] = { 24, 44 }; float er = 12 + text_line_height(F_SMALL) + 4 + 14; /* the room under a field opens for its error, smoothly */
     for (int i = 0; i < 2; i++) { float tg = G.err[0] && G.errF == i ? er + (i ? 20 : 0) : (i ? 44 : 24); rm[i] += (tg - rm[i]) * clampf(phDt * 16, 0, 1); }
@@ -546,12 +608,13 @@ static void g_draw(void) {
     /* Sign in: a pill hugging its words, at the end of the line; Forgot password at its start */
     { int ok = G.email[0] && G.pass[0]; const char *lb = G.busy ? T("Signing in…") : T("Continue"); float h = 84, tw = text_width(lb, F_BODY + 1, 750, 0), w = 40 + tw + 14 + 30 + 34, x = X + W - w; float pk = press_k(x, y, w, h);
       gfx_scale_push(1 - 0.04f * pk, 1 - 0.04f * pk, x + w / 2, y + h / 2);
-      ph_liquid_bubble(x, y, w, h, h / 2, pk); if (ok) gfx_rrect(x, y, w, h, h / 2, col_alpha(0xff7a4cf5u, 0.5f)); /* the bar's glass; lit, the accent inside it, as the bar's lit pills */
+      ph_liquid_bubble(x, y, w, h, h / 2, pk); if (ok) gfx_rrect(x, y, w, h, h / 2, col_alpha(ACC | 0xff000000u, 0.9f)); /* the bar's glass; lit, the accent inside it, as the bar's lit pills */
       text_draw(lb, x + 40, y + h / 2 - text_line_height(F_BODY + 1) / 2.0f, F_BODY + 1, 750, WHITE_A(ok ? 255 : 140), 0, 0, ALIGN_LEFT);
       if (G.busy) spinner(x + w - 34 - 15, y + h / 2, 13); else icon_draw("ph_chev", x + w - 34 - 30, y + h / 2 - 15, 30, WHITE_A(ok ? 255 : 140));
       gfx_scale_pop(); hit_act(x, y, w, h, go_act, 0, 0);
       g_link(X, y + 12, T("Forgot password?"), F_SMALL, ALIGN_START, link_act, 1);
-      if (G.err[0] && G.errF == 2) g_err_line(X, y + h + 24, W); }
+      if (G.err[0] && G.errF == 2) g_err_line(X, y + h + 24, W);
+      if (!typing) g_link(X, y + h + (G.err[0] && G.errF == 2 ? 96 : 30), T("Sign in with a code (Facebook, Apple…)"), F_SMALL, ALIGN_START, code_act, 0); } /* (Luma: accounts without a password) */
     gfx_offset_pop(); }
   if (!typing) { float ly = SB_H - INS_B - 60 - 36; if (side) { X = LX; W = LW; } gfx_rect(X, ly - 22, W, 1, WHITE_A(22)); /* (sideways: under the title, the left half) */
     g_link(X, ly, T("Create account"), F_SMALL, ALIGN_START, link_act, 0); g_link(X + W, ly, T("Not now"), F_SMALL, ALIGN_END, go_act, 1); }
@@ -559,6 +622,7 @@ static void g_draw(void) {
 }
 static int g_key(int k) { char *f = G.field ? G.pass : G.email;
   if (SDL_IsTextInputActive() && ted_key(g_ed(), k)) return 1;
+  if (k == K_BACK && G.codeMode) { G.codeMode = 0; return 1; }
   if (k == K_BACK) { if (SDL_IsTextInputActive()) { if (f[0]) ted_backspace(g_ed()); else phone_keyboard(0); return 1; } if (phone_keyboard_on()) { phone_keyboard(0); return 1; } /* (the system's own field: it deletes itself; Back puts the keyboard away) */ app_quit(); return 1; }
   if (k == K_OK) { if ((SDL_IsTextInputActive() || phone_keyboard_on()) && !G.field) { G.field = 1; return 1; } go_act(0, 0); return 1; } return 0; } /* (the email's Next: on to the password) */
 Screen phLogin = { g_enter, NULL, g_key, NULL, g_draw, NULL, NULL, g_text, NULL };

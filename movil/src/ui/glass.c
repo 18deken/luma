@@ -3,7 +3,7 @@
 #include <math.h>
 #include <string.h>
 
-#define SHEET RGB(0x16, 0x14, 0x1d)
+#define SHEET RGB(0x1a, 0x1a, 0x1d) /* Luma: a charcoal sheet */
 /* a texture drawn over the whole of a target (layout units cover its width; its height follows its aspect) */
 static void into(GfxTarget *dst, uint32_t clear, GLuint tex, float u0, float v0, float u1, float v1, uint32_t tint) {
   gfx_target_begin(dst, clear);
@@ -21,6 +21,7 @@ void sglass_free(SGlass *g) { if (g->t.fbo) gfx_target_free(&g->t); memset(g, 0,
 #include <stdlib.h>
 #include <SDL2/SDL.h>
 void sglass_bake(SGlass *g, float x, float y, float w, float h) {
+  if (1) { (void)x; (void)y; (void)w; (void)h; g->ok = 0; tween_set(&g->a, 1); return; } /* Luma: plain sheets, nothing of the page under them */
   Uint32 tb0 = SDL_GetTicks();
   int W = (int)ceilf(w / 4), H = (int)ceilf(h / 4); /* the blur works from a quarter of the sheet in each direction */
   int FW = (int)ceilf(w / 2), FH = (int)ceilf(h / 2); if (FW > 1024) { FH = FH * 1024 / FW; FW = 1024; } /* the glass kept at half: smooth when stretched, the grain fine */
@@ -82,37 +83,26 @@ extern float lightAt;
 void lglass_rim(float x, float y, float w, float h, float r, float a0, float a1, int topLeft) { /* the rim lit by a light at 135 degrees:
      the glare program's rim (stronger at the top) and its glint at the top-left, in one quad (no clipping: clipped
      pieces cost a draw call each); the far corner's softer light is the shell's own fine edge */
-  (void)a0; if (!topLeft || a1 <= 0.004f) return; gfx_glare_at(x, y, w, h, r, -2.0f, WHITE_A((int)(fminf(a1, 1) * 255)), lightAt); }
+  (void)a0; (void)topLeft; (void)a1; if (1) return; /* Luma: no glints */ gfx_glare_at(x, y, w, h, r, -2.0f, WHITE_A((int)(fminf(a1, 1) * 255)), lightAt); }
 float lightAt; /* where the light on the next pieces of glass is, along their top (0 the top-left corner) */
 void lglass_light(float at) { lightAt = at; }
-void lglass_shell(float x, float y, float w, float h, float r, uint32_t body, float k) {
-  if (k <= 0.004f) return;
-  gfx_shadow(x, y + h * 0.18f, w, h, r, fminf(h * 0.6f, 40), BLACK_A((int)(70 * fminf(k, 1))));
-  if (body >> 24) gfx_rrect(x, y, w, h, r, col_alpha(body, fminf(k, 1)));
-  gfx_rrect(x, y, w, h, r, acc_a(0.07f * fminf(k, 1.4f))); /* the accent's tint */
-  gfx_rrect_v(x, y, w, h, r, WHITE_A((int)(fminf(30 * k, 70))), WHITE_A(0)); /* the sheen from the top */
-  gfx_ring(x, y, w, h, r, fminf(h * 0.12f, 5), RGBA(176, 128, 255, (int)(fminf(16 * k, 28)))); /* the edge bending the light violet, as the liquid glass's does */
-  gfx_ring(x, y, w, h, r, 1, WHITE_A((int)(fminf(36 * k, 90))));
-  lglass_rim(x, y, w, h, r, 0.10f * k, 0.55f * fminf(k, 1.4f), 1); lglass_rim(x, y, w, h, r, 0.05f * k, 0.30f * fminf(k, 1.4f), 0);
+void lglass_shell(float x, float y, float w, float h, float r, uint32_t body, float k) { /* Luma: a matte charcoal surface, a hairline edge */
+  if (k <= 0.004f) return; float kk = fminf(k, 1);
+  gfx_shadow(x, y + h * 0.12f, w, h, r, fminf(h * 0.4f, 24), BLACK_A((int)(60 * kk)));
+  gfx_rrect(x, y, w, h, r, col_alpha(RGB(30, 30, 34), 0.96f * kk));
+  if ((body >> 24) && ((((body >> 16) & 255) + ((body >> 8) & 255) + (body & 255)) / 3 > 120)) gfx_rrect(x, y, w, h, r, col_alpha(body, kk)); /* (a light body: a lit switch's white) */
+  gfx_ring(x, y, w, h, r, 1, WHITE_A((int)(22 * kk)));
 }
-void lglass_accent(float x, float y, float w, float h, float r, float a) { /* the lit one: accent glass, its sheen crossing it from corner to corner, a thin glassy edge in a lighter accent */
+void lglass_accent(float x, float y, float w, float h, float r, float a) { /* Luma: the lit one in flat gold */
   if (a <= 0.004f) return;
-  gfx_shadow(x, y + h * 0.18f, w, h, r, fminf(h * 0.6f, 40), BLACK_A((int)(70 * fminf(a, 1)))); /* (a plain shadow: no accent glow) */
-  gfx_rrect_v(x, y, w, h, r, col_alpha(ACC2 | 0xff000000u, 0.94f * a), col_alpha(ACC | 0xff000000u, 0.94f * a));
-  gfx_rrect_h(x, y, w, h, r, WHITE_A((int)(40 * a)), WHITE_A(0)); gfx_rrect_v(x, y, w, h, r, WHITE_A((int)(34 * a)), WHITE_A(0)); /* the sheen: brightest at the top left, gone by the bottom right */
-  gfx_rrect_v(x, y + h * 0.5f, w, h * 0.5f, r, BLACK_A(0), BLACK_A((int)(26 * a))); /* (and the lower edge a touch deeper) */
-  gfx_ring(x, y, w, h, r, 1.5f, col_alpha(col_mix(ACC2 | 0xff000000u, 0xffffffffu, 0.55f), 0.85f * a)); /* the thin glassy edge, in the accent's own light */
-  gfx_ring(x + 1.5f, y + 1.5f, w - 3, h - 3, r > 1.5f ? r - 1.5f : 0, 1, WHITE_A((int)(30 * a)));
+  gfx_shadow(x, y + h * 0.12f, w, h, r, fminf(h * 0.4f, 24), BLACK_A((int)(60 * fminf(a, 1))));
+  gfx_rrect(x, y, w, h, r, col_alpha(ACC | 0xff000000u, 0.96f * a));
 }
 /* a selection in glass of any colour (body col): its sheen crossing it from the top-left corner to the bottom-right,
    the lower edge a touch deeper, a thin glassy outline in a lighter shade of the colour and a faint inner line */
-void lglass_tint(float x, float y, float w, float h, float r, uint32_t col, float a) {
+void lglass_tint(float x, float y, float w, float h, float r, uint32_t col, float a) { /* Luma: flat */
   if (a <= 0.004f) return; uint32_t c = col | 0xff000000u; float ca = ((col >> 24) & 255) / 255.0f * a;
   gfx_rrect(x, y, w, h, r, col_alpha(c, ca));
-  gfx_rrect_h(x, y, w, h, r, WHITE_A((int)(40 * a)), WHITE_A(0)); gfx_rrect_v(x, y, w, h, r, WHITE_A((int)(34 * a)), WHITE_A(0));
-  gfx_rrect_v(x, y + h * 0.5f, w, h * 0.5f, r, BLACK_A(0), BLACK_A((int)(26 * ca)));
-  gfx_ring(x, y, w, h, r, 1.5f, col_alpha(col_mix(c, 0xffffffffu, 0.55f), 0.85f * a));
-  gfx_ring(x + 1.5f, y + 1.5f, w - 3, h - 3, r > 1.5f ? r - 1.5f : 0, 1, WHITE_A((int)(30 * a)));
 }
 /* a moving pill's stretch from its speed (units a second): 0..1, smoothed in s */
 float lglass_stretch(float *s, float *last, float x, float dt) { float v = dt > 0 ? fabsf(x - *last) / dt : 0; *last = x; *s += (fminf(v / 2600.0f, 1) - *s) * fminf(1, dt * 14); return *s; }
@@ -135,6 +125,7 @@ void lglass_switch(float x, float y, float w, float h, float k, float c, int lit
 static float lgSoft = 1; void lglass_soft(float k) { lgSoft = k; }
 void lglass_liquid(GLuint t, float x, float y, float w, float h, float r, float u0, float v0, float u1, float v1, float k, float dark, int seed, int small) {
   if (k <= 0.004f) return;
+  if (1) { (void)t; (void)u0; (void)v0; (void)u1; (void)v1; (void)dark; (void)seed; (void)small; lgSoft = 1; lglass_shell(x, y, w, h, r, 0, k); return; } /* Luma: matte bars and pills */
   float n = (float)seed, tm = (float)app_now() * (1 + 0.13f * n) + 17.0f * n, p = 2.39f * n; /* (as the bar's pieces: each its own pace and phase) */
   float su = 0.5f + 0.4f * (0.55f * sinf(tm * 0.27f + p) + 0.3f * sinf(tm * 0.43f + 2.0f + 1.7f * p) + 0.15f * sinf(tm * 0.71f + 4.4f + 2.3f * p)), sv = 0.32f + 0.1f * sinf(tm * 0.33f + 1.0f + p);
   lglass_light(su - 0.12f);

@@ -415,6 +415,7 @@ static void soft_shadow(float x, float y, float w, float h) { gfx_shadow(x, y + 
 static void glass_uv(float x, float y, float w, float h, float *u0, float *v0, float *u1, float *v1) { float ax = x, ay = y, bx = x + w, by = y + h; gfx_to_screen(&ax, &ay); gfx_to_screen(&bx, &by); gfx_mirror_span(&ax, &bx); /* where it really is (a page sliding, a pill leaning): the page under it there */
   *u0 = ax / FULLW; *u1 = bx / FULLW; *v0 = 1 - (ay - glassTop) / glassH; *v1 = 1 - (by - glassTop) / glassH; }
 static void lglass_old(float x, float y, float w, float h, float r, uint32_t tint) {
+  if (1) { (void)tint; gfx_rrect(x, y, w, h, r, RGBA(30, 30, 34, 245)); gfx_ring(x, y, w, h, r, 1, WHITE_A(20)); return; } /* Luma: matte charcoal cards, no glass */
   if (phGhost && !phGhostGlass) { gfx_rrect(x, y, w, h, r, WHITE_A(10)); gfx_rrect(x, y, w, h, r, tint); gfx_rrect_v(x, y, w, h, r, WHITE_A(28), WHITE_A(4)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(46)); return; } /* a page drawn under one being swiped: its glass would read a copy of another page (light blocks); plain, the same look */
   if (glassOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1);
     gfx_image(glassOk == 2 ? picTex : glassOk == 3 ? gbP[0].tex : glassOk == 4 ? gbS[0].tex : gb[0].tex, x, y, w, h, r, WHITE_A(255), u0, v0, u1, v1); gfx_rrect(x, y, w, h, r, tint); }
@@ -430,7 +431,7 @@ void ph_title_tint(uint32_t c) { titleTint = c; titleTint2 = 0; }
 void ph_title_tint2(uint32_t a, uint32_t b) { titleTint = a; titleTint2 = b; }
 static float titleRmax; /* the next title pill's corners at most this round (a name on two lines keeps a one-line pill's ends) */
 void ph_title_rmax(float r) { titleRmax = r; }
-void ph_title_pill(float x, float y, float w, float h, float k) { uint32_t t = titleTint; titleTint = 0; float rm = titleRmax; titleRmax = 0; if (w <= 0) return;
+void ph_title_pill(float x, float y, float w, float h, float k) { uint32_t t = 0; titleTint = 0; /* (Luma: never a poster's colour) */ float rm = titleRmax; titleRmax = 0; if (w <= 0) return;
   if (!t) { float X = x - TITLE_PX, Y = y - TITLE_PY, W2 = w + 2 * TITLE_PX, H2 = h + 2 * TITLE_PY, R = rm > 0 ? fminf(H2 / 2, rm) : H2 / 2; if (k <= 0.01f) return;
     gfx_opacity_push(k); lglass_p(X, Y, W2, H2, R, RGBA(16, 14, 22, 92), 0); gfx_ring(X, Y, W2, H2, R, 1, WHITE_A(44)); gfx_opacity_pop(); return; }
   float X = x - TITLE_PX, Y = y - TITLE_PY, W2 = w + 2 * TITLE_PX, H2 = h + 2 * TITLE_PY; if (k <= 0.01f) return; /* (the title's own colour in the bar's glass: the pill carries its poster) */
@@ -467,12 +468,13 @@ void ph_glass_picture_live(const unsigned char *rgba, int w, int h) {
 void ph_glass_picture_reset(void) { pmOk = 0; }
 /* a shape of it; 0 when there is no fresh copy of the film (the caller's plain glass then) */
 int ph_liquid_pic(float x, float y, float w, float h, float r, float press) {
+  if (1) { (void)x; (void)y; (void)w; (void)h; (void)r; (void)press; return 0; } /* Luma: no glass over the film (the plain matte one) */
   if (!pmOk) return 0; { extern VidState video_state(void); if (app_now() - pmAt > 0.7 && video_state() != VID_PAUSED) return 0; } /* (paused: no new copies come, the last one is the picture: the glass stays, not the plain dark one) */
   float ax = x, ay = y, bx = x + w, by = y + h; gfx_to_screen(&ax, &ay); gfx_to_screen(&bx, &by); gfx_mirror_span(&ax, &bx);
   float u0 = ax / FULLW, u1 = bx / FULLW, v0 = 1 - ay / SB_H, v1 = 1 - by / SB_H;
   gfx_liquid_lens(pm[0].tex, pm[0].tex, x, y, w, h, r, fminf(60.0f * 1.75f, fminf(w, h) * 0.9f), press, u0, v0, u1, v1); return 1; }
 /* a bubble of the bar's liquid glass anywhere on a page that grabbed its glass (ph_glass_grab) */
-void ph_liquid_bubble(float x, float y, float w, float h, float r, float press) { if (glassOk == 1 && gmOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1); gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_liquid_lens(gm[0].tex, gb[0].tex, x, y, w, h, r, 60 * 1.75f, press, u0, v0, u1, v1); } else { gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_rrect(x, y, w, h, r, WHITE_A(40)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(90)); } }
+void ph_liquid_bubble(float x, float y, float w, float h, float r, float press) { if (1) { gfx_shadow(x, y + 10, w, h, r, 24, BLACK_A(70)); gfx_rrect(x, y, w, h, r, col_mix(RGB(30, 30, 34), RGB(42, 42, 47), fminf(fmaxf(press, 0), 1))); gfx_ring(x, y, w, h, r, 1, WHITE_A(20)); return; } /* Luma: matte */ if (glassOk == 1 && gmOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1); gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_liquid_lens(gm[0].tex, gb[0].tex, x, y, w, h, r, 60 * 1.75f, press, u0, v0, u1, v1); } else { gfx_shadow(x, y + 18, w, h, r, 50, BLACK_A(80)); gfx_rrect(x, y, w, h, r, WHITE_A(40)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(90)); } }
 
 void ph_glass(float x, float y, float w, float h, float r, uint32_t tint) { lglass_old(x, y, w, h, r, tint); } /* (pages' glass: the plain one) */
 void ph_glass_grab(void) { glass_grab(0); }

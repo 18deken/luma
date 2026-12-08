@@ -102,6 +102,7 @@ static void rq_preview_open(void) { static int done; if (done || !getenv("SB_RAT
 int ph_foryou_tile_now(void) { return rq_unrated() >= RATE_MIN && (fyM.chosen < 0 || fyM.chosen == TMD_FORYOU); }
 float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter) {
   if (!sb_signed_in()) return 0; /* (Taste builds for an account: signed out, no row) */
+  { extern int tmdb_has_key(void); if (!tmdb_has_key() && !taste_ready()) return 0; } /* (Luma: no TMDB key, no picks ever come: no row of empty boxes waiting for them) */
   rq_preview_open();
   refresh(filter); const float cw = POSTER_W, ch = POSTER_H, gap = 14; int ready = taste_ready(), tile = rq_unrated() >= RATE_MIN && (fyM.chosen < 0 || fyM.chosen == TMD_FORYOU); /* (Rate a few only on For you itself, never a mood's picks, and only with enough watched titles left unmarked) */
   if (ready && !fy.n && !tile) return 0; /* (nothing to show: no row) */

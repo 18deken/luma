@@ -53,7 +53,7 @@ const char *ph_home_backdrop(char *out, size_t cap) { out[0] = 0; if (!F.n) retu
 /* the titles of the spotlight, for Appearance's preview of "from the logo / artwork": i-th one's id, backdrop, logo, poster and name; the count */
 int ph_home_demo(int i, Item *out, char *bg, size_t cap) { if (!F.n) return 0; i %= F.n; const Item *hi = &F.it[i]; const cJSON *hm = sb_meta_cached(hi->type, hi->id); Item full; if (hm) { sb_fill_item(&full, hm, hi->type); if (!full.poster[0]) snprintf(full.poster, sizeof full.poster, "%s", hi->poster); } else full = *hi;
   *out = full; const char *b = sb_bg_mid(&full, bg, cap); if (b != bg) snprintf(bg, cap, "%s", b ? b : ""); return F.n; }
-static uint32_t disc_page(void) { return col_mix(PAGE | 0xff000000u, ACC | 0xff000000u, 0.18f); } /* Discover's page: tinted by the shown title's colour */
+static uint32_t disc_page(void) { return PAGE | 0xff000000u; } /* (Luma: the charcoal page, never a title's colour) */ /* Discover's page: tinted by the shown title's colour */
 /* Series or Movies chosen (or All again): the spotlight's titles change; the picture shown stays until the new one's is
    in, then the new one comes over it, its words with it (no empty box, nothing popping in) */
 static char swOld[600]; static double swReadyAt; static int swOn;

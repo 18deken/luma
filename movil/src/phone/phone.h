@@ -20,8 +20,8 @@ extern float phMiniH; /* the cast mini player's room over the bar (0 when none) 
 #define TXT RGB(0xe9, 0xe9, 0xee)
 #define TXT2 WHITE_A(168)
 #define TXT3 WHITE_A(118)
-#define SURF RGB(0x1f, 0x1c, 0x28)
-#define SURF2 RGB(0x2a, 0x26, 0x36)
+#define SURF RGB(0x1e, 0x1e, 0x22)   /* (Luma: neutral charcoal) */
+#define SURF2 RGB(0x2a, 0x2a, 0x2f)
 #define F_LOGO 44
 #define F_H1 46
 #define F_H2 32

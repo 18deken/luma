@@ -450,6 +450,7 @@ void gfx_ring(float x, float y, float w, float h, float r, float t, uint32_t c) 
 static float lensSpotU, lensSpotK; /* the next lens's drifting spot (then none again) */
 void gfx_lens_spot(float u, float k) { lensSpotU = u; lensSpotK = k; }
 void gfx_liquid_lens(GLuint glass, GLuint far, float x, float y, float w, float h, float r, float disp, float press, float u0, float v0, float u1, float v1) {
+  if (1) { (void)glass; (void)far; (void)disp; (void)u0; (void)v0; (void)u1; (void)v1; gfx_rrect(x, y, w, h, r, col_mix(RGB(30, 30, 34), RGB(42, 42, 47), fminf(fmaxf(press, 0), 1))); gfx_ring(x, y, w, h, r, 1, WHITE_A(20)); return; } /* Luma: matte surfaces, no glass */
   if (!glass || clipped_out(x, y, w, h) || curOpac <= 0.002f) return;
   if (P_LGLASS != curProg || glass != curTex || far != curTex2 || nvtx + 6 > MAX_VTX) { gfx_flush(); curProg = P_LGLASS; curTex = glass; curTex2 = far; }
   batchOpaque = 0;
@@ -534,6 +535,7 @@ void gfx_tex_fade_forget(GLuint t) { if (fades[t % FADE_N].tex == t) fades[t % F
 static float spotU, spotV, spotK; /* the next liquid quad's moving spot (then none again) */
 void gfx_liquid_spot(float u, float v, float k) { spotU = u; spotV = v; spotK = k; }
 void gfx_liquid(GLuint tex, float x, float y, float w, float h, float r, float pull, float alpha, float u0, float v0, float u1, float v1) {
+  if (1) { (void)tex; (void)pull; (void)u0; (void)v0; (void)u1; (void)v1; gfx_rrect(x, y, w, h, r, col_alpha(RGBA(30, 30, 34, 255), 0.96f * alpha)); gfx_ring(x, y, w, h, r, 1, WHITE_A((int)(20 * alpha))); return; } /* Luma: matte surfaces, no glass */
   { static int no = -1; if (no < 0) no = getenv("SB_NOLIQ") != NULL; if (no) { spotK = 0; return; } } /* (development: the glass without its bend, to measure what it costs) */
   if (!tex || alpha <= 0.002f || curOpac <= 0.002f || clipped_out(x, y, w, h)) { spotK = 0; return; } /* (an invisible piece of glass costs nothing: the bar lifted away over a trailer) */
   float sx = (u1 - u0) / w, sy = (v1 - v0) / h; /* uv per layout unit, across and down (down may be negative) */

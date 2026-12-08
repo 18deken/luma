@@ -34,11 +34,13 @@ Las dos son la misma app (`app.lumatv.mx`), firmadas con la misma llave: cada ve
 - 28 idiomas
 
 ## Instalar
-Descarga el APK de [Releases](https://github.com/18deken/luma/releases/latest) y ábrelo. En una TV, la forma más fácil es la app *Downloader* con esta dirección:
+Descarga el APK de [Releases](https://github.com/18deken/luma/releases/latest) y ábrelo. En una TV, la forma más fácil es la app *Downloader* con el código:
 
 ```
-https://github.com/18deken/luma/releases/latest/download/luma-tv.apk
+4371976
 ```
+
+(lleva siempre a la versión más nueva: `https://github.com/18deken/luma/releases/latest/download/luma-tv.apk`)
 
 Más detalles en [docs/install.md](docs/install.md).
 

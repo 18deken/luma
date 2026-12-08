@@ -22,9 +22,9 @@
 static char markId[SB_ID]; static double markAt; /* the title just marked as watched: its badge pops in (card_mark_pop) */
 
 void glass_rrect(float x, float y, float w, float h, float r, uint32_t base, float sheenTop, float sheenBottom, float edge) {
-  gfx_rrect(x, y, w, h, r, base);
-  if (sheenTop > 0 || sheenBottom > 0) gfx_rrect_v(x, y, w, h, r, WHITE_A((int)(sheenTop * 255 + 0.5f)), WHITE_A((int)(sheenBottom * 255 + 0.5f)));
-  if (edge > 0) gfx_ring(x, y, w, h, r, 1, WHITE_A((int)(edge * 255 + 0.5f)));
+  (void)sheenTop; (void)sheenBottom; /* Luma: matte, no sheen; the base's own lightness kept on charcoal */
+  { uint32_t a = base >> 24; int l = (int)((((base >> 16) & 255) + ((base >> 8) & 255) + (base & 255)) / 3); gfx_rrect(x, y, w, h, r, l > 120 ? base : RGBA(l < 30 ? 30 : l, l < 30 ? 30 : l, (l < 30 ? 30 : l) + 4, (int)a)); }
+  if (edge > 0) gfx_ring(x, y, w, h, r, 1, WHITE_A((int)(fminf(edge, 0.12f) * 255 + 0.5f)));
 }
 
 /* ---- the meta line ---- */
@@ -270,7 +270,7 @@ void card_draw_round(const Item *it, float x, float y, float d) {
       if (ch == ' ' || ch == '-' || ch == '_' || ch == '.') { w0 = 1; continue; } if (w0 && ch < 128 && isalnum(ch)) in[n++] = (char)toupper(ch); w0 = 0; }
     if (!n) snprintf(in, sizeof in, "TV");
     text_draw(in, cx, cy - text_line_height(46) / 2, 46, 800, WHITE_A(240), 1.0f, d * 0.8f, ALIGN_CENTER); }
-  if (live_pinned(it->id)) { float sx = cx + r * 0.7071f, sy = cy - r * 0.7071f; gfx_circle(sx, sy, 17, RGBA(12, 11, 17, 220)); icon_draw("star", sx - 11, sy - 11, 22, RGB(0xf5, 0xc5, 0x18)); } /* a favourite: its star on the rim */
+  if (live_pinned(it->id)) { float sx = cx + r * 0.7071f, sy = cy - r * 0.7071f; gfx_circle(sx, sy, 17, RGBA(18, 18, 20, 220)); icon_draw("star", sx - 11, sy - 11, 22, RGB(0xf5, 0xc5, 0x18)); } /* a favourite: its star on the rim */
 }
 /* a title whose poster (or wide art) can't be had: never an empty card. Its backdrop filling the card (a poster with
    no backdrop either: a colour of its own name), darkened at the foot, the title over it in the app's type */
@@ -319,14 +319,14 @@ static int card_body(const Item *it, const CardPrep *cp, float x, float y, float
   if (live_type(it->type)) { /* a channel: LIVE, small, on dark glass in the top corner */
     static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 20, 800, 1.2f); }
     float cw = 12 + 10 + 8 + lw + 13, ch = 8 + text_line_height(20), cx = rtl ? x + w - 12 - cw : x + 12;
-    gfx_rrect(cx, y + 12, cw, ch, ch / 2, RGBA(12, 11, 17, 199)); gfx_circle(cx + 12 + 5, y + 12 + ch / 2, 5, RGB(0xef, 0x3b, 0x3b)); text_draw(T("LIVE"), cx + 12 + 10 + 8, y + 12 + 4, 20, 800, WHITE_A(255), 1.2f, 0, ALIGN_LEFT); }
+    gfx_rrect(cx, y + 12, cw, ch, ch / 2, RGBA(18, 18, 20, 199)); gfx_circle(cx + 12 + 5, y + 12 + ch / 2, 5, RGB(0xef, 0x3b, 0x3b)); text_draw(T("LIVE"), cx + 12 + 10 + 8, y + 12 + 4, 20, 800, WHITE_A(255), 1.2f, 0, ALIGN_LEFT); }
   if (wide) {
     /* the name over a fade (12 15 26 padding: the inset progress line sits under it), the time left in a chip */
     float lh = text_line_height(26), gh = 12 + lh + 26;
     gfx_rrect_v(x, y + h - gh, w, gh, 0, BLACK_A(0), BLACK_A(224));
     text_draw(cp->lbl, app_rtl() ? x + w - 15 : x + 15, y + h - 26 - lh, 26, 600, WHITE_A(255), 0, w - 30, ALIGN_START);
     if (cp->left[0]) { float tw = cp->leftW, th = 10 + text_line_height(22), bx = app_rtl() ? x + 12 : x + w - 12 - tw;
-      gfx_rrect(bx, y + 12, tw, th, 11, RGBA(12, 11, 17, 199)); text_draw(cp->left, bx + 13, y + 12 + 5, 22, 700,
+      gfx_rrect(bx, y + 12, tw, th, 11, RGBA(18, 18, 20, 199)); text_draw(cp->left, bx + 13, y + 12 + 5, 22, 700,
  WHITE_A(255), 0.2f, 0, ALIGN_LEFT); }
     if (it->progress > 0) { float bw = w - 28, pw = bw * (it->progress > 1 ? 1 : it->progress); /* inset and rounded, never edge to edge; the accent a touch lighter */
       gfx_rrect(x + 14, y + h - 13 - 6, bw, 6, 3, WHITE_A(61)); if (pw >= 1) gfx_rrect(app_rtl() ? x + 14 + bw - pw : x + 14, y + h - 13 - 6, pw, 6, 3, col_mix(ACC, 0xffffffffu, 0.2f)); }

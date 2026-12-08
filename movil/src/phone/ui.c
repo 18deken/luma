@@ -193,9 +193,9 @@ int ted_field(TEd *e, float x, float y, float w, float h, int px, int weight, ui
     if (!down) { if (e->hold) { e->hold = 0; e->menu = 1; } e->drag = 0; } }
   int flip = ted_flip(d); float cx = pos_of(e, d, e->cur, flip, total); if (cx - e->scroll > room) e->scroll = cx - room; if (cx - e->scroll < 0) e->scroll = cx; if (e->scroll > total - room) e->scroll = total - room; if (e->scroll < 0) e->scroll = 0;
   gfx_clip_push(x - 4, y, w + 8, h);
-  if (e->cur != e->anc && focused) { float xa = pos_of(e, d, e->cur < e->anc ? e->cur : e->anc, flip, total), xb = pos_of(e, d, e->cur < e->anc ? e->anc : e->cur, flip, total); if (xa > xb) { float t2 = xa; xa = xb; xb = t2; } gfx_rrect(x + xa - e->scroll - 2, ty - 4, xb - xa + 4, lh + 8, 8, col_alpha(0xffb794ffu, 0.38f)); }
+  if (e->cur != e->anc && focused) { float xa = pos_of(e, d, e->cur < e->anc ? e->cur : e->anc, flip, total), xb = pos_of(e, d, e->cur < e->anc ? e->anc : e->cur, flip, total); if (xa > xb) { float t2 = xa; xa = xb; xb = t2; } gfx_rrect(x + xa - e->scroll - 2, ty - 4, xb - xa + 4, lh + 8, 8, col_alpha((ACC2 | 0xff000000u), 0.38f)); }
   if (e->len) text_draw(d, x - e->scroll, ty, px, weight, col, 0, 0, ALIGN_LEFT); else { int hp = px; float hw = text_width(hint, hp, weight, 0); if (hw > w - 6) { hp = (int)(px * (w - 6) / hw); if (hp < (int)(px * 0.72f)) hp = (int)(px * 0.72f); } text_draw(hint, x, ty + (lh - text_line_height(hp)) / 2.0f, hp, weight, hintCol, 0, w, ALIGN_LEFT); } /* (a long hint in some languages: smaller, not cut) */
-  if (focused && e->cur == e->anc) { double t = app_now() - e->movedAt; if (t < 0.5 || fmod(t, 1.0) < 0.55) gfx_rrect(x + cx - e->scroll + (flip ? -4 : 1), ty - 2, 3, lh + 4, 1.5f, 0xffb794ffu); /* (mirrored words: the caret on their outer side, as unmirrored) */ }
+  if (focused && e->cur == e->anc) { double t = app_now() - e->movedAt; if (t < 0.5 || fmod(t, 1.0) < 0.55) gfx_rrect(x + cx - e->scroll + (flip ? -4 : 1), ty - 2, 3, lh + 4, 1.5f, (ACC2 | 0xff000000u)); /* (mirrored words: the caret on their outer side, as unmirrored) */ }
   gfx_clip_pop();
   hit_act(x - 12, y, w + 24, h, ted_tap, slot, 0);
   /* the menu: over the field (under it near the top), at the selection */
