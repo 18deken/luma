@@ -45,7 +45,9 @@ public class MainActivity extends SDLActivity {
     /* Phones and tablets use Android's own IME (Gboard or the user's selected keyboard).
        Android TV has no touchscreen keyboard and keeps the native on-screen remote keyboard. */
     public static boolean useSystemKeyboard() {
-        int type = getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK;
+        MainActivity a = self;
+        if (a == null) return false;
+        int type = a.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK;
         return type != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
     }
     @Override
