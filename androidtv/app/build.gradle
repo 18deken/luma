@@ -4,7 +4,8 @@ plugins {
 }
 
 /* the app's names in one place (the rename changes them here and in src/platform/androidtv/atv.h) */
-def APP_ID = 'app.stremioorigin.tv'
+def JAVA_NAMESPACE = 'app.stremioorigin.tv'
+def APP_ID = 'com.atvluma.androidtv'
 
 def keyProps = new Properties()
 def keyPropsFile = new File(System.getProperty('user.home'), 'origin-build/android/keys/tv.properties')
@@ -14,7 +15,7 @@ if (hasKeys) {
 }
 
 android {
-    namespace APP_ID
+    namespace JAVA_NAMESPACE
     compileSdk 36
 
     defaultConfig {
