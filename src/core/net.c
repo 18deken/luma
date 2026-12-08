@@ -42,8 +42,8 @@ static void share_start(void) {
   shareH = sh; fprintf(stderr, "[net] libcurl %s (%s): one cache of TLS sessions and DNS%s for every thread\n", vs, ssl, conn ? ", and of connections," : "");
 }
 static char caPath[1024];
-/* "StremioOrigin/1.0.0 (webOS; native)": the running version, the platform it runs on */
-static const char *ua(void) { static char u[96]; if (!u[0]) { const char *d = plat_device_name(); snprintf(u, sizeof u, "StremioOrigin/%s (%s; native)", update_current(), strstr(d, "webOS") ? "webOS" : strstr(d, "Android") ? "Android TV" : "Mac"); } return u; }
+/* "Luma/1.0.0 (webOS; native)": the running version, the platform it runs on */
+static const char *ua(void) { static char u[96]; if (!u[0]) { const char *d = plat_device_name(); snprintf(u, sizeof u, "Luma/%s (%s; native)", update_current(), strstr(d, "webOS") ? "webOS" : strstr(d, "Android") ? "Android TV" : "Mac"); } return u; }
 
 static int resolve(void) {
 #ifdef SB_MAC
@@ -454,7 +454,7 @@ int net_pipe_sync_ct(const char *url, const char *headers, int head, NetHdrSink 
   f_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, pipe_poll); f_easy_setopt(c, CURLOPT_XFERINFODATA, &x); f_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
   f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); f_easy_setopt(c, CURLOPT_MAXREDIRS, 8L); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
   f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, connectMs > 0 ? connectMs : 10000L); f_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L); f_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, (long)(stallSec > 0 ? stallSec : 60));
-  f_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Web0S; Linux) StremioOrigin"); /* a User-Agent among the headers replaces it */
+  f_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Web0S; Linux) Luma"); /* a User-Agent among the headers replaces it */
   if (head) f_easy_setopt(c, CURLOPT_NOBODY, 1L);
   if (sl) f_easy_setopt(c, CURLOPT_HTTPHEADER, sl);
   if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
@@ -499,7 +499,7 @@ static int range_once(NetRange *h, const char *url, long long start, long len, u
   f_easy_setopt(c, CURLOPT_WRITEFUNCTION, range_data); f_easy_setopt(c, CURLOPT_WRITEDATA, &r);
   f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); f_easy_setopt(c, CURLOPT_MAXREDIRS, 5L); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
   f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeoutMs);
-  f_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Web0S; Linux) StremioOrigin"); f_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L);
+  f_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Web0S; Linux) Luma"); f_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L);
   if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
   CURLcode rc = f_easy_perform(c); if (pin) { f_easy_setopt(c, CURLOPT_RESOLVE, (struct curl_slist *)NULL); f_slist_free_all(pin); } /* (a kept-alive handle: no list left behind it) */ log_fail(rc, url);
   if (httpStatus) *httpStatus = r.status;
@@ -545,7 +545,7 @@ int net_range_multi(NetRange *h, const char *url, const long long *st, const lon
     f_easy_setopt(c, CURLOPT_URL, direct ? h->eff : url); f_easy_setopt(c, CURLOPT_RANGE, rg); struct curl_slist *pin = ts_pin(c, url);
     f_easy_setopt(c, CURLOPT_HEADERFUNCTION, multi_hdr); f_easy_setopt(c, CURLOPT_HEADERDATA, &m); f_easy_setopt(c, CURLOPT_WRITEFUNCTION, multi_data); f_easy_setopt(c, CURLOPT_WRITEDATA, &m);
     f_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); f_easy_setopt(c, CURLOPT_MAXREDIRS, 5L); f_easy_setopt(c, CURLOPT_NOSIGNAL, 1L); f_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, 8000L); f_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeoutMs);
-    f_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Web0S; Linux) StremioOrigin"); f_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L); if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
+    f_easy_setopt(c, CURLOPT_USERAGENT, "Mozilla/5.0 (Web0S; Linux) Luma"); f_easy_setopt(c, CURLOPT_TCP_KEEPALIVE, 1L); if (caPath[0]) f_easy_setopt(c, CURLOPT_CAINFO, caPath); tls_prefs(c);
     CURLcode rc = f_easy_perform(c); if (pin) { f_easy_setopt(c, CURLOPT_RESOLVE, (struct curl_slist *)NULL); f_slist_free_all(pin); }
     if (httpStatus) *httpStatus = m.status;
     if (direct && !pass && ((rc != CURLE_OK && !(rc == CURLE_WRITE_ERROR && m.status == 200)) || (m.status >= 400 && m.status != 416 && m.status != 429))) { free(m.buf); led_drop(url); free(h->eff); h->eff = NULL; direct = 0; continue; } /* (where the link led stopped answering: through the link again) */

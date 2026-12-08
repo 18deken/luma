@@ -58,7 +58,7 @@ case "$TARGET" in
     ARCH="--cc=cc"; XC="-O2 -ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build"; XL=""; OUT="$ROOT/build/mac/libsbdts.dylib" ;;
   atv-arm64|atv-armv7)   # Android TV: the NDK's clang, Android's own libz
     case "$TARGET" in atv-arm64) ABI=arm64-v8a; TRIPLE=aarch64-linux-android21; FA=aarch64;; *) ABI=armeabi-v7a; TRIPLE=armv7a-linux-androideabi21; FA=arm;; esac
-    NDK="${NDK:-$ORIGIN_BUILD/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+    NDK="${NDK:-$ORIGIN_BUILD/android/sdk/ndk/27.2.12479018}"; NBIN="$NDK/toolchains/llvm/prebuilt/$(uname -s | tr "[:upper:]" "[:lower:]")-x86_64/bin"
     TC="$W/tc-$TARGET"; mkdir -p "$TC"; printf '#!/bin/sh\nexec "%s" --target=%s "$@"\n' "$NBIN/clang" "$TRIPLE" > "$TC/cc"; chmod 755 "$TC/cc"
     ARCH="--enable-cross-compile --arch=$FA --target-os=android --cc=$TC/cc --ar=$NBIN/llvm-ar --ranlib=$NBIN/llvm-ranlib --nm=$NBIN/llvm-nm --strip=$NBIN/llvm-strip"
     XC="-O2 -fPIC -ffunction-sections -fdata-sections -ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build"; XL=""

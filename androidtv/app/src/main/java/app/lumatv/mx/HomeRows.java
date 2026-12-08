@@ -1,4 +1,4 @@
-package app.stremioorigin.tv;
+package app.lumatv.mx;
 
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -37,13 +37,13 @@ import java.util.concurrent.TimeUnit;
 /* What the user is watching, on the TV's own home screen (the list: src/platform/androidtv/homerows_atv.c, Home's
    Continue Watching, sent when it changes; {"items":[{id,type,vid,name,poster,bg,s,e,pos,dur,next,t}]}).
      Android 8 and up: the system's Play Next / Watch Next row (a part-watched title: continue, with its place; a
-       show's new episode: next), the first 10; and the app's own row, "Stremio Origin", every title (up to 20). The
+       show's new episode: next), the first 10; and the app's own row, "Luma", every title (up to 20). The
        row is made at install (INITIALIZE_PROGRAMS, HomeRowsReceiver) so the launcher shows it without asking; where it
        is still hidden once it has titles and has never been shown, the system's "Add this row?" question is asked
        once; a row the user hid in the TV's settings is never asked for again.
      Android 5 to 7: the launcher's recommendations (notifications of the recommendation kind), the first 6, posted
        again after a restart (the system does not keep them).
-   Each card plays as the app's own Continue Watching does, through CardActivity (stremioorigin://play/...).
+   Each card plays as the app's own Continue Watching does, through CardActivity (luma://play/...).
    A title the user takes off a row (the system's word for it, HomeRowsReceiver) stays off it until it moves on
    (another episode); a card the launcher hides any other way is left as it is, never re-added over it. No switch in
    the app: the TV's own settings turn each row off and on. An empty list (signed out): everything taken down. A
@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
    nothing. Fire TV keeps its own home screen; Google TV may keep its Continue Watching row to the services it works
    with: there the app's row is in the Apps tab where the launcher shows app rows at all. */
 final class HomeRows {
-    private static final String TAG = "StremioOrigin";
+    private static final String TAG = "Luma";
     private static final int WATCH_NEXT_MAX = 10, RECS_MAX = 6;
     private static final ScheduledExecutorService ex = Executors.newSingleThreadScheduledExecutor();
 
@@ -112,7 +112,7 @@ final class HomeRows {
        Through CardActivity, never MainActivity itself: the app's task then keeps the plain launch, so the app opened
        again later (from its icon, after Android closed it in the back) never replays an old card */
     private static Intent open(Context c, JSONObject o) {
-        String vid = o.optString("vid"), u = "stremioorigin://play/" + o.optString("type", "movie") + "/" + o.optString("id") + "/" + (vid.isEmpty() ? o.optString("id") : vid);
+        String vid = o.optString("vid"), u = "luma://play/" + o.optString("type", "movie") + "/" + o.optString("id") + "/" + (vid.isEmpty() ? o.optString("id") : vid);
         return new Intent(Intent.ACTION_VIEW, Uri.parse(u)).setClass(c, CardActivity.class);
     }
     private static Intent openApp(Context c) { return new Intent(c, MainActivity.class).setAction(Intent.ACTION_MAIN); }
@@ -261,7 +261,7 @@ final class HomeRows {
         if (url == null || url.isEmpty()) return null;
         try {
             java.net.HttpURLConnection k = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-            k.setInstanceFollowRedirects(true); k.setConnectTimeout(10000); k.setReadTimeout(15000); k.setRequestProperty("User-Agent", "StremioOrigin (Android TV)");
+            k.setInstanceFollowRedirects(true); k.setConnectTimeout(10000); k.setReadTimeout(15000); k.setRequestProperty("User-Agent", "Luma (Android TV)");
             if (k.getResponseCode() != 200) return null;
             ByteArrayOutputStream buf = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int r;
             try (InputStream in = k.getInputStream()) { while ((r = in.read(b)) > 0 && buf.size() < 4 << 20) buf.write(b, 0, r); }

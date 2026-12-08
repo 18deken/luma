@@ -1,81 +1,35 @@
-![Stremio Origin](docs/header-rounded.png)
-
 <p align="center">
-  <img src="docs/logo-pill.png" width="200" alt="Stremio Origin" align="middle">
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="docs/platform-android-tv.svg" height="72" alt="Android" align="middle">
+  <img src="docs/header.png" width="560" alt="Luma">
 </p>
 
-<h1 align="center">Stremio Origin for Android TV</h1>
+<h1 align="center">Luma</h1>
 
-<p align="center">A native app for Stremio addons, written in C.</p>
+<p align="center">Una app nativa para ver tus addons en Android TV y en el celular, escrita en C.</p>
 
-<p align="center"><em>Stremio™ is a trademark of its owner. Stremio Origin is independent and unofficial, and is not affiliated with, endorsed by or sponsored by Stremio. Android is a trademark of its owner; its logo only shows which platform this is for.</em></p>
+Luma usa tu propia cuenta de Stremio y tus propios addons. La app viene vacía y solo reproduce los enlaces que tus addons devuelven.
 
-<p align="center">You bring your own Stremio account and your own addons. The app ships empty and plays only the stream links your addons return.</p>
+## Funciones
+- Inicio, Descubrir, Biblioteca y Búsqueda con los addons de tu cuenta
+- Perfiles (hasta cinco por cuenta), Trakt, Continuar viendo sincronizado
+- TV en vivo, el mejor stream con un clic y una bandeja de fuentes por addon
+- Subtítulos con estilo, subtítulos forzados, subtítulos de imagen (PGS y otros)
+- Dolby Vision, HDR10 y HLG donde el equipo los soporte; Dolby Digital, DTS y TrueHD
+- Torrents (motor libtorrent), miniaturas al adelantar
+- En el celular: tocar para abrir, deslizar para moverte y mantener presionado para el menú
+- 28 idiomas
 
-## Features
-- Seek previews: a picture of the film on the seek bar, for debrid and direct links
-- Trakt: link with a code, scrobbling, rows on Home, watched marks and Continue Watching from Trakt
-- Home, Discover, Library and Search, with the addons from your Stremio account
-- Profiles: up to five people per account, each with their own library, Continue Watching and Trakt, and an optional lock. They follow your Stremio account, and addons can be on or off per profile
-- Home Studio: three Home layouts (Classic, Cinema, Unfold), Arrange rows, trailers in the poster, and Play from Home
-- Player Studio: try the player's settings on a playing sample
-- Taste: Love, Like or Not for me, and a For you shelf with mood pills on Discover
-- Film collections in order, in the Library too, and the next film after the credits
-- Live TV and sports from your addons, with All channels, Favorites, Recent and a preview as you browse
-- The best stream picked in one press, and a sources tray with a tab for each addon
-- Styled subtitles as the film made them, with fonts (Arabic too), size, colour, position, brightness and sync
-- Forced-only subtitles; each show remembers its subtitles and audio, original language by default
-- Subtitle sizes up to 300%, a format tag on every track (ASS, PGS, VobSub), and picture subtitles (PGS and others) drawn by the app
-- Speed from 0.5x to 2x (OK cycles it); if a stream is refused, the next best one starts by itself
-- Play a link or magnet from Search; a Torrent server setting
-- A short guide for people who update
-- Chapters, skip intro and recap, and a next-episode card in two sizes
-- Auto-play next episode, and a trailer behind Home
-- Spoilers blurred for episodes you haven't watched, and upcoming episodes on Home
-- A viewer notice as a film starts: an age and its reasons, from IMDb's Parents Guide
-- A row for every catalog, with artwork, logos, trailers, people, reviews and ratings
-- Titles and descriptions in your language
-- Library, watched state and Continue Watching synced with your Stremio account
-- Accent colour, a 12 or 24 hour clock and interface sounds
-- Dolby Vision, HDR10 and HLG where your Android TV supports them
-- Dolby Digital, DTS and TrueHD passed to your sound system, or decoded in the app when it can't take them
-- Torrents, with an optional USB drive
-- Picture size: original, fill or zoom
-- The app's own screen saver
-- Made for the Android TV remote
-- 28 languages, Arabic included (right to left); updates and Share logs from the app
+## Instalar
+Descarga el APK desde [Releases](https://github.com/18deken/luma/releases), o el último que compiló GitHub en
+[Actions](https://github.com/18deken/luma/actions) (Artifacts → luma-apk). Un solo APK sirve para equipos de 32 y 64 bits,
+TV y celular. Android 5.0 o más nuevo.
 
-## Install
-Install with the Downloader app, code **2557412**. Or open the APK from [Releases](https://github.com/stremio-origin/androidtv/releases) on your Android TV. Allow installs from unknown apps when Android asks. One APK covers 32-bit and 64-bit Android TVs. [Step by step](docs/install.md).
+## Compilar
+GitHub compila el APK solo en cada cambio (`.github/workflows/android.yml`). Para publicar una versión: sube el número
+en `pkg/appinfo.json` y crea la etiqueta `v<versión>`; la app avisa de la actualización a quien la tenga instalada.
 
-## Compatibility
-Android 5.0 or later. Developed and tested on Android TV emulators (Android 12). Please tell me how it runs on yours. [More](docs/compatibility.md).
+## Créditos y licencia
+Luma está basada en [Stremio Origin](https://github.com/stremio-origin/androidtv), un proyecto independiente con licencia
+GPLv3, y se distribuye bajo la misma licencia (ver `LICENSE`). Las bibliotecas de terceros conservan sus propias licencias
+(`third_party/`).
 
-## Privacy
-- Sign-in goes directly to Stremio. Your account stays on the Android TV.
-- A short, scrubbed device report goes out once a day, and crash reports when the app crashes, so problems can be fixed per device. One switch turns them off: Settings > About. Never titles, links or accounts. [More](https://stremioorigin.com/privacy/)
-- Share logs are sent only when you press Share logs.
-
-## Trakt
-Trakt is optional. You link it with a code and the sign-in stays on the Android TV. While it is linked, what you watch is added to your Trakt history. The app also reads your Trakt name and stats, history, watchlist, recommendations, watched marks and paused positions, only to show them in the app. Unlink any time: Settings > Trakt > Disconnect Trakt.
-
-Stremio Origin uses Trakt but is not endorsed or certified by Trakt.
-
-## Support
-- <img src="docs/heart.svg" height="18" align="top"> Support the project / Request a feature: [Ko-fi](https://ko-fi.com/simussu) <img src="docs/heart.svg" height="18" align="top">
-- <img src="docs/discord.svg" height="18" align="top"> [Discord](https://discord.gg/SJEtyV3kW6)
-- Report bugs/issues: [stremio-origin/androidtv/issues](https://github.com/stremio-origin/androidtv/issues)
-
-## Credits
-- Interface sounds: [Interface Sounds](https://kenney.nl/assets/interface-sounds) by Kenney (CC0).
-- The glass look: [liquid-glass-react](https://github.com/rdev/liquid-glass-react) by rdev; the app ships a modified version.
-- Torrents: [Nuvio Engine](https://github.com/NuvioMedia/nuvio-engine) (GPL-3.0); the app ships a modified version.
-- Country flags: [Twemoji](https://github.com/jdecked/twemoji) by Twitter, Inc. and other contributors (CC-BY 4.0).
-- Video: [AndroidX Media3](https://github.com/androidx/media) (Apache-2.0), with [Jellyfin's FFmpeg audio decoder](https://github.com/jellyfin/jellyfin-androidx-media).
-
-## Licence
-GPL-3.0, see [LICENSE](LICENSE). Third-party components and their licences: [third_party/licenses/README.txt](third_party/licenses/README.txt).
-
-Provided as is, for personal use on devices you own.
+*Stremio™ es una marca de su dueño. Luma es independiente y no está afiliada, respaldada ni patrocinada por Stremio.*

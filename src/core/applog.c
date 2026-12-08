@@ -355,7 +355,7 @@ static char *rescrub(const char *s) { const char *t = s; if (t[0] >= '0' && t[0]
   return !strncmp(t, "[crash] ", 8) ? strdup(s) : logscrub_line(s); }
 char *applog_bundle(void) {
   Buf b = { 0 }; char ts[32], l[512]; iso_now(ts);
-  snprintf(l, sizeof l, "Stremio Origin logs - %s\n", ts); b_add(&b, l);
+  snprintf(l, sizeof l, "Luma logs - %s\n", ts); b_add(&b, l);
 #if defined(__ANDROID__) && defined(SB_GITREV)
   snprintf(l, sizeof l, "app %s %s (build %s)", SB_APP_ID, update_current(), SB_GITREV); b_add(&b, l); /* (the build its crash addresses belong to: dist/dbg/<build>) */
 #else
@@ -487,7 +487,7 @@ static void *share_job(void *arg) {
     if (st == 200 || st == 201) { fprintf(stderr, "[logs] sent to the developer (%d)\n", st); free(page); pthread_mutex_lock(&mu); memcpy(SH.lastCode, SH.code, 5); SH.lastOk = 1; SH.lastLines = at; pthread_mutex_unlock(&mu); share_set(1, SH.code); return NULL; }
     fprintf(stderr, "[logs] the relay did not take it (%d): the old way\n", st); } /* (full for today, a stopped version, no answer: the code still works, the old way) */
   pthread_mutex_lock(&mu); SH.page = page; SH.lines = at; pthread_mutex_unlock(&mu);
-  Buf f = { 0 }; form_add(&f, "short_name", "Origin"); api_post("createAccount", f.p, on_account); free(f.p);
+  Buf f = { 0 }; form_add(&f, "short_name", "Luma"); api_post("createAccount", f.p, on_account); free(f.p);
   return NULL;
 }
 int applog_share_start(void) {

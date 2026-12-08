@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ORIGIN_BUILD="${ORIGIN_BUILD:-$HOME/origin-build}"
 OBREAL="$(cd "$ORIGIN_BUILD" 2>/dev/null && pwd -P || echo "$ORIGIN_BUILD")"
 W="$OBREAL/ffmpeg"; VERSION=7.1.1; SRC="$W/ffmpeg-$VERSION"
-NDK="$OBREAL/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+NDK="${NDK:-$OBREAL/android/sdk/ndk/27.2.12479018}/toolchains/llvm/prebuilt/$(uname -s | tr "[:upper:]" "[:lower:]")-x86_64/bin"   # (darwin on a Mac, linux on GitHub)
 [ -f "$SRC/configure" ] || { echo "no FFmpeg source at $SRC"; exit 1; }
 ABIS=("$@"); [ ${#ABIS[@]} -eq 0 ] && ABIS=(arm64-v8a armeabi-v7a)
 PM="-ffile-prefix-map=$HOME=/src -ffile-prefix-map=$ORIGIN_BUILD=/build -ffile-prefix-map=$OBREAL=/build -ffile-prefix-map=$ROOT=/app"   # (no build-machine paths; the last map that fits is used)
@@ -32,7 +32,7 @@ for ABI in "${ABIS[@]}"; do
       --enable-avcodec --enable-avformat --enable-avutil --enable-swresample --disable-iconv --disable-zlib \
       --disable-everything --enable-decoder=h264,hevc \
       --enable-cross-compile --arch=$ARCH --target-os=android --cc="$TC/cc" --ar="$NDK/llvm-ar" --ranlib="$NDK/llvm-ranlib" --nm="$NDK/llvm-nm" --strip="$NDK/llvm-strip" \
-      --extra-cflags="$XC" >/dev/null && make -j6 >/dev/null && make install >/dev/null)
+      --extra-cflags="$XC" >/dev/null && make -j"${FFMPEG_JOBS:-6}" >/dev/null && make install >/dev/null)
   fi
   OUT="$ROOT/build/atv-prev/$ABI"; mkdir -p "$OUT"
   echo '{ global: sbd_prev_get; local: *; };' > "$OUT/exports.map"
@@ -41,5 +41,5 @@ for ABI in "${ABIS[@]}"; do
     -L"$P/lib" -lavformat -lavcodec -lswresample -lavutil -lm \
     -Wl,--gc-sections -Wl,--version-script="$OUT/exports.map" -Wl,-z,max-page-size=16384 -Wl,--build-id=none -o "$OUT/libsbprev.so"
   "$NDK/llvm-strip" --strip-all "$OUT/libsbprev.so"
-  echo "$ABI: $(stat -f %z "$OUT/libsbprev.so") bytes -> build/atv-prev/$ABI/libsbprev.so"
+  echo "$ABI: $(wc -c < "$OUT/libsbprev.so" | tr -d " ") bytes -> build/atv-prev/$ABI/libsbprev.so"
 done

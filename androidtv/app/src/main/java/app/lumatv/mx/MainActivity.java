@@ -1,5 +1,5 @@
 // The formatting is rough and I'm not going to bother. Pull requests that fix it are welcome; complaints without one help neither me nor the end user.
-package app.stremioorigin.tv;
+package app.lumatv.mx;
 
 import android.app.ActivityManager;
 import android.content.Context;
@@ -44,7 +44,7 @@ public class MainActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         if (nativeRan) {
-            android.util.Log.i("StremioOrigin", "[life] opened again in a process that already ran the app: a fresh process");
+            android.util.Log.i("Luma", "[life] opened again in a process that already ran the app: a fresh process");
             super.onCreate(savedInstanceState);
             android.content.Intent again = new android.content.Intent(getIntent() != null ? getIntent() : new android.content.Intent());
             again.setComponent(new android.content.ComponentName(this, MainActivity.class));
@@ -73,7 +73,7 @@ public class MainActivity extends SDLActivity {
         self = this;
         crashWatch(this); freezeWatch(this); netWatch(this); powerWatch(this); audioWatch(this);
         /* development: the app's test settings as the TV build takes them from its environment
-           (adb shell am start -n app.stremioorigin.tv/.MainActivity --es env "SB_MEMMB=512;SB_SKIP_LOGIN=1") */
+           (adb shell am start -n app.lumatv.mx/.MainActivity --es env "SB_MEMMB=512;SB_SKIP_LOGIN=1") */
         /* only in a debug build or a test build made with SB_DEVHOOKS=1: a published APK takes no settings from whoever
            opens it (the update source and the log address among them) */
         boolean hooks = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 || getResources().getBoolean(R.bool.dev_hooks);
@@ -144,15 +144,15 @@ public class MainActivity extends SDLActivity {
     public static float displayHz() { MainActivity a = self; if (a == null) return 0; try { return a.getWindowManager().getDefaultDisplay().getRefreshRate(); } catch (Throwable t) { return 0; } }
     public static void homeRows(String json) { MainActivity a = self; if (a != null && json != null) HomeRows.update(a, json); }
     /* a card from the TV's home screen (CardActivity): played by the app (homerows_atv.c) */
-    static void cardLink(String u) { if (u != null && u.startsWith("stremioorigin://play/")) link = "stremio:" + u.substring(14); }
+    static void cardLink(String u) { if (u != null && u.startsWith("luma://play/")) link = "stremio:" + u.substring(5); }
     /* a stremio:///detail/... link (from another app or the system): the title's page, as an addon's link opens it */
     private static void takeLink(android.content.Intent i) {
         if (i == null || !android.content.Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null) return;
         String u = i.getData().toString();
-        if (u.startsWith("stremioorigin://open") || u.equals("stremioorigin:open")) {   /* the phone's "open the app": coming forward, and cast=1 when its play follows */
+        if (u.startsWith("luma://open") || u.equals("luma:open")) {   /* the phone's "open the app": coming forward, and cast=1 when its play follows */
             if ("1".equals(i.getData().getQueryParameter("cast"))) params = "{\"cast\":1}";
             return; }
-        if (u.startsWith("stremioorigin:")) u = "stremio:" + u.substring(14);
+        if (u.startsWith("luma:")) u = "stremio:" + u.substring(5);
         link = u;
     }
     @Override
@@ -179,7 +179,7 @@ public class MainActivity extends SDLActivity {
         updCancel = false;
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
             askUrl = url; askSha = sha;
-            updateQ.add("{\"returnValue\":false,\"permission\":true,\"errorText\":" + q("Allow Stremio Origin in the list that opened, then come back: the update goes on by itself") + "}");
+            updateQ.add("{\"returnValue\":false,\"permission\":true,\"errorText\":" + q("Allow Luma in the list that opened, then come back: the update goes on by itself") + "}");
             log("[update] the leave to install apps is not given: its list opened");
             a.runOnUiThread(() -> openInstallList(a));
             return;
@@ -208,7 +208,7 @@ public class MainActivity extends SDLActivity {
                 updSay("Downloading…", 0);
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                 c.setInstanceFollowRedirects(true); c.setConnectTimeout(20000); c.setReadTimeout(30000);
-                c.setRequestProperty("User-Agent", "StremioOrigin (Android TV)");
+                c.setRequestProperty("User-Agent", "Luma (Android TV)");
                 if (c.getResponseCode() != 200) { updFail("The download failed (" + c.getResponseCode() + ")"); return; }
                 long total = c.getContentLength(), got = 0; int lastPct = -1;
                 java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
@@ -234,7 +234,7 @@ public class MainActivity extends SDLActivity {
          opens the app from the "my package was replaced" broadcast (kept to updates this app started: update.reopen);
        - Android 10 and up otherwise (an app in the back may not open a screen; the installer's answer is refused too,
          measured on Android 12): the system's install screen, which ends on Open. */
-    static final String INSTALL_STATUS = "app.stremioorigin.tv.INSTALL_STATUS";
+    static final String INSTALL_STATUS = "app.lumatv.mx.INSTALL_STATUS";
     private static void install(final MainActivity a, File apk) throws IOException {
         if (Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(a)) {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_INSTALL_PACKAGE)
@@ -318,7 +318,7 @@ public class MainActivity extends SDLActivity {
         super.onDestroy();   /* (SDL asks its native part to end and waits for it: the stores are written by then) */
         /* the screen gone after the native part ran (Back twice, or the TV closing it): the process ends with it, so the
            next open is a clean start. (Not for the start report's pass-through screen: the native part never ran there) */
-        if (nativeRan && !isChangingConfigurations()) { android.util.Log.i("StremioOrigin", "[life] the app's screen closed: the process ends with it"); HomeRows.drain(3000); android.os.Process.killProcess(android.os.Process.myPid()); }
+        if (nativeRan && !isChangingConfigurations()) { android.util.Log.i("Luma", "[life] the app's screen closed: the process ends with it"); HomeRows.drain(3000); android.os.Process.killProcess(android.os.Process.myPid()); }
     }
 
     /* ---- the remote: the keys the app uses go to it first (Back never closes the app behind its back; the colour and
@@ -358,11 +358,11 @@ public class MainActivity extends SDLActivity {
     /* ---- the app's log: Java's lines go where the app's own go (src/platform/androidtv/plat_atv.c: nativeLog), so shared
        logs have them; before the app's library is loaded, the system log only ---- */
     static native void nativeLog(String s);
-    static void log(String s) { try { nativeLog(s); } catch (Throwable e) { android.util.Log.i("StremioOrigin", s); } }
+    static void log(String s) { try { nativeLog(s); } catch (Throwable e) { android.util.Log.i("Luma", s); } }
     /* the start's own log (data/laststart.txt): Java's lines before the app's native part runs; native appends its own */
     static File startFile;
     static synchronized void startLog(String s) {
-        android.util.Log.i("StremioOrigin", s); File f = startFile; if (f == null) return;
+        android.util.Log.i("Luma", s); File f = startFile; if (f == null) return;
         try (FileOutputStream o = new FileOutputStream(f, true)) { o.write((s + "\n").getBytes("UTF-8")); } catch (Throwable e) { }
     }
     static String appVersion(Context c) {
@@ -563,8 +563,8 @@ public class MainActivity extends SDLActivity {
        the app when the box is on (Google's TV remote service: its link; Fire TV: DIAL) */
     static String castExtra(Context c) {
         boolean remote = installed(c, "com.google.android.tv.remote.service"), fire = c.getPackageManager().hasSystemFeature("amazon.hardware.fire_tv");
-        return "\"pkg\":\"" + c.getPackageName() + "\",\"api\":" + Build.VERSION.SDK_INT + ",\"launch\":{\"remote\":" + remote + ",\"dial\":" + (fire ? "\"StremioOrigin\"" : "null")
-            + ",\"link\":\"stremioorigin://open\"}";
+        return "\"pkg\":\"" + c.getPackageName() + "\",\"api\":" + Build.VERSION.SDK_INT + ",\"launch\":{\"remote\":" + remote + ",\"dial\":" + (fire ? "\"Luma\"" : "null")
+            + ",\"link\":\"luma://open\"}";
     }
     static boolean installed(Context c, String pkg) { try { c.getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Throwable e) { return false; } }
 

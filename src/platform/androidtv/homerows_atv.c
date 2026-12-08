@@ -1,6 +1,6 @@
 /* Android TV's home screen: what the user is watching, in the TV's own rows (Java: HomeRows). Android 8 and up: the
    system's Play Next / Watch Next row (a part-watched title: continue; a show's new episode: next) and the app's own
-   row, "Stremio Origin"; Android 5 to 7: the launcher's recommendations. The list is Continue Watching as Home shows
+   row, "Luma"; Android 5 to 7: the launcher's recommendations. The list is Continue Watching as Home shows
    it (lib_cw_items), sent to Java as JSON when it changes (Trakt's paused titles in it when that setting is on): a few seconds after the library settles, and at most once a
    minute while it keeps moving (a film playing saves its place every few seconds). No switch in the app: the TV's own
    settings turn each row off and on (Settings, Device Preferences, Home screen). Signed out, the list is empty:
@@ -67,7 +67,7 @@ static void send_java(const char *json) {
   jstring s = (*e)->NewStringUTF(e, json); (*e)->CallStaticVoidMethod(e, atv_class(e, 0), m, s); atv_check(e); (*e)->DeleteLocalRef(e, s);
 }
 
-/* A card pressed on the TV's home screen (stremioorigin://play/<type>/<id>/<video>, MainActivity hands it over as
+/* A card pressed on the TV's home screen (luma://play/<type>/<id>/<video>, MainActivity hands it over as
    stremio://play/...): what the app's own Continue Watching does, and with "Play the best stream automatically" on,
    what the title page's Play does: the stream it was playing on this TV, at its place; else the best stream, straight
    into the loader (at the saved place, or a new episode from its start); best stream off and nothing kept: the title

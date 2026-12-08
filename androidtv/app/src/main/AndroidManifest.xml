@@ -35,10 +35,10 @@
         android:banner="@drawable/banner"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
-        android:theme="@style/Theme.OriginTV">
+        android:theme="@style/Theme.Luma">
 
         <activity
-            android:name="app.stremioorigin.tv.MainActivity"
+            android:name="app.lumatv.mx.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
@@ -58,14 +58,14 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="stremioorigin" />
+                <data android:scheme="luma" />
                 <data android:scheme="stremio" />
             </intent-filter>
         </activity>
         <!-- a card on the TV's home screen (HomeRows): hands its link to the app and brings the app up as its icon does,
              so the app's task never keeps a card's link to play again on a later open (CardActivity) -->
         <activity
-            android:name="app.stremioorigin.tv.CardActivity"
+            android:name="app.lumatv.mx.CardActivity"
             android:exported="true"
             android:taskAffinity=""
             android:excludeFromRecents="true"
@@ -73,17 +73,17 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <!-- the last start died in its first seconds: its log on the screen (StartReport) -->
         <activity
-            android:name="app.stremioorigin.tv.StartReport"
+            android:name="app.lumatv.mx.StartReport"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <!-- Fire TV: the app can be opened from a phone over DIAL (res/xml/whisperplay.xml) -->
         <meta-data android:name="whisperplay" android:resource="@xml/whisperplay" />
         <!-- the downloaded update, read by the system's installer (ApkProvider) -->
-        <provider android:name="app.stremioorigin.tv.ApkProvider" android:authorities="app.stremioorigin.tv.apk" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name="app.lumatv.mx.ApkProvider" android:authorities="app.lumatv.mx.apk" android:exported="false" android:grantUriPermissions="true" />
         <!-- the app opens again after an update it started itself (UpdatedReceiver) -->
         <!-- the TV's home-screen rows: made at install, kept over a restart, a title the user takes off kept off (HomeRowsReceiver) -->
-        <receiver android:name="app.stremioorigin.tv.HomeRowsReceiver" android:exported="true">
+        <receiver android:name="app.lumatv.mx.HomeRowsReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.media.tv.action.INITIALIZE_PROGRAMS" />
                 <action android:name="android.media.tv.action.WATCH_NEXT_PROGRAM_BROWSABLE_DISABLED" />
@@ -92,7 +92,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <receiver android:name="app.stremioorigin.tv.UpdatedReceiver" android:exported="false">
+        <receiver android:name="app.lumatv.mx.UpdatedReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
     </application>

@@ -34,7 +34,7 @@
 #define HGAP 30.0f
 static struct { int open, closing, shown, never; double openAt, closeAt; Tween in, nvA; Nudge nudge; Orbs co; } C;
 static SGlass glass; static Screen card;
-static const char *title_t(void) { return T("Stremio Origin closed unexpectedly"); }
+static const char *title_t(void) { return T("Luma closed unexpectedly"); }
 static const char *line_t(void) { return T("Send crash reports by themselves? Only what led to the crash, sealed so only the developer can read it, and deleted after 30 days."); }
 
 static void open_card(void) {
@@ -102,6 +102,6 @@ int crashcard_fit_check(const char *assetDir) {
   int bad = 0, n = i18n_lang_count();
   for (int i = 0; i < n; i++) { const char *lc = i18n_lang_code(i); i18n_init(assetDir, lc);
     int l1 = text_wrap_count(title_t(), TW, 9, TPX, 800, -0.5f), l2 = text_wrap_count(line_t(), TW, 9, MPX, 500, 0); float hw = hints_w() * HS;
-    int miss = strcmp(lc, "en") && (!strcmp(title_t(), "Stremio Origin closed unexpectedly") || !strcmp(T("Send reports"), "Send reports") || !strcmp(T("Not now"), "Not now") || !strcmp(T("Never ask again"), "Never ask again"));
+    int miss = strcmp(lc, "en") && (!strcmp(title_t(), "Luma closed unexpectedly") || !strcmp(T("Send reports"), "Send reports") || !strcmp(T("Not now"), "Not now") || !strcmp(T("Never ask again"), "Never ask again"));
     if (l1 > 2 || l2 > 3 || hw > CW - 2 * 120 || miss) { bad++; fprintf(stderr, "[fit] %s: title %d lines, message %d lines, keys %.0f of %.0f px%s\n", lc, l1, l2, hw, CW - 240, miss ? ", words not translated" : ""); } }
   fprintf(stderr, "[fit] crash card: %d of %d languages don't fit\n", bad, n); return bad; }

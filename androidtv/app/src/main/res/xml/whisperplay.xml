@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fire TV: a phone may open the app over DIAL (SSDP urn:dial-multiscreen-org:service:dial:1, POST /apps/StremioOrigin) -->
+<!-- Fire TV: a phone may open the app over DIAL (SSDP urn:dial-multiscreen-org:service:dial:1, POST /apps/Luma) -->
 <whisperplay>
     <dial>
         <application>
-            <dialid>StremioOrigin</dialid>
+            <dialid>Luma</dialid>
         </application>
     </dial>
 </whisperplay>

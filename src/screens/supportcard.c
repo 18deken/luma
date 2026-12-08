@@ -120,7 +120,7 @@ static void card_body(float a, int rtl, int al, double t) { /* the card itself (
   gfx_shadow(x, y + 24, CW, CH, 44, 60, BLACK_A(120)); gfx_rrect(x, y, CW, CH, 44, RGBA(30, 26, 44, 220)); orbs_draw_in(&C.co, 0.35f, x, y, CW, CH, 44); gfx_rrect_v(x, y, CW, CH, 44, WHITE_A(22), WHITE_A(4)); gfx_ring(x, y, CW, CH, 44, 1.2f, WHITE_A(40));
   /* the words and the keys' hints: one block, centred beside the codes; a soft shade behind them (the glows stay as they
      are elsewhere, never under the words) */
-  float pad = 80, tx = rtl ? x + CW - pad : x + pad; const char *tt = T("Enjoying Stremio Origin?"), *ln = T("One person makes it in their spare time. Support or a star keeps it going.");
+  float pad = 80, tx = rtl ? x + CW - pad : x + pad; const char *tt = T("Enjoying Luma?"), *ln = T("One person makes it in their spare time. Support or a star keeps it going.");
   { uint32_t sh = RGBA(18, 15, 28, 150), tr0 = RGBA(18, 15, 28, 0); if (rtl) gfx_rrect_h(x + CW * 0.42f, y, CW * 0.58f, CH, 44, tr0, sh); else gfx_rrect_h(x, y, CW * 0.58f, CH, 44, sh, tr0); }
   static const char *mt, *ml; static unsigned mg; static float tw1, tw2; static int n1, n2; /* (the balanced widths, measured once per words and language) */
   if (mt != tt || ml != ln || mg != i18n_gen()) { mt = tt; ml = ln; mg = i18n_gen(); tw1 = balanced_w(tt, TW, TPX, 800, -0.5f); tw2 = balanced_w(ln, TW, MPX, 500, 0);
@@ -178,9 +178,9 @@ int supportcard_fit_check(const char *assetDir) {
   if (Q < 380 || QK < 1.15f) { fprintf(stderr, "[fit] the codes are smaller than a sofa can scan (code %.0f px, pill words x%.2f)\n", Q, QK); bad++; }
   if (TPX < 44 || MPX < 28 || 22 * HS < 26 || HEART < 48) { fprintf(stderr, "[fit] the words are smaller than a sofa can read (title %d, message %d, hints %.0f px, heart %.0f)\n", TPX, MPX, 22 * HS, HEART); bad++; } /* (10-foot floor) */
   for (int i = 0; i < n; i++) { const char *lc = i18n_lang_code(i); i18n_init(assetDir, lc);
-    const char *tt = T("Enjoying Stremio Origin?"), *ln = T("One person makes it in their spare time. Support or a star keeps it going.");
+    const char *tt = T("Enjoying Luma?"), *ln = T("One person makes it in their spare time. Support or a star keeps it going.");
     int l1 = text_wrap_count(tt, TW, 9, TPX, 800, -0.5f), l2 = text_wrap_count(ln, TW, 9, MPX, 500, 0); float bw = hints_w(1);
-    int miss = (!strcmp(lc, "en") ? 0 : (!strcmp(tt, "Enjoying Stremio Origin?") || !strcmp(T("Close"), "Close") || !strcmp(T("Support"), "Support") || !strcmp(T("Don't show again"), "Don't show again") || !strncmp(ln, "One person makes", 16)));
+    int miss = (!strcmp(lc, "en") ? 0 : (!strcmp(tt, "Enjoying Luma?") || !strcmp(T("Close"), "Close") || !strcmp(T("Support"), "Support") || !strcmp(T("Don't show again"), "Don't show again") || !strncmp(ln, "One person makes", 16)));
     float qw = support_w_k(Q, QK), qh = support_h_k(Q, QK), room = CW - 2 * 80 - TW - GAP; /* the codes beside the words, their pill as wide as its words need */
     float hroom = CW - 2 * 80 - qw - 60; /* (the hints' row may run past the words' column, up to the codes) */
     if (getenv("SB_SUPCARD_FIT_ALL")) fprintf(stderr, "[fit] %s: hints %.0f of %.0f px\n", lc, bw, hroom);
@@ -191,6 +191,6 @@ int supportcard_fit_check(const char *assetDir) {
     int ab2, be2; text_ink_check("\xd9\x8a\xd9\x88\xd9\x85\xd9\x89", MPX, 500, &ab2, &be2);  /* "يومى": the same word, dotless */
     if (cut || be <= be2) { bad++; fprintf(stderr, "[fit] a final Arabic yeh loses its dots (%d rows below the line, %d without the dots%s)\n", be, be2, cut ? ", cut" : ""); } }
   for (int i = 0; i < n; i++) { const char *lc = i18n_lang_code(i); i18n_init(assetDir, lc); /* nothing in any language is cut at the top or bottom */
-    const char *w[] = { T("Enjoying Stremio Origin?"), T("One person makes it in their spare time. Support or a star keeps it going."), T("Close"), T("Support"), T("Don't show again") };
+    const char *w[] = { T("Enjoying Luma?"), T("One person makes it in their spare time. Support or a star keeps it going."), T("Close"), T("Support"), T("Don't show again") };
     for (int k = 0; k < 5; k++) { int ab, be; if (text_ink_check(w[k], k ? MPX : TPX, k ? 500 : 800, &ab, &be)) { bad++; fprintf(stderr, "[fit] %s: \"%s\" is cut at the top or bottom\n", lc, w[k]); } } }
   fprintf(stderr, "[fit] %d of %d languages do not fit\n", bad, n); return bad; }

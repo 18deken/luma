@@ -1,4 +1,4 @@
-package app.stremioorigin.tv;
+package app.lumatv.mx;
 
 import android.app.Activity;
 import android.content.Intent;

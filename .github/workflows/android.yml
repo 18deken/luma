@@ -6,8 +6,9 @@
 #   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
 #                                      a release keystore (base64 of the .jks); without it the APK is a debug build
 #                                      signed with a debug key kept between runs, so updates install over each other
-# The torrent engine (libtorrent) is built too, cached once made. Not built here (optional, as in tools/androidtv/apk.sh):
-# the Dolby Vision converter and the seek-preview decoder; the app runs without them.
+# Also built (each cached once made): the torrent engine (libtorrent), the converter (FFmpeg + libdovi: Dolby Vision,
+# picture subtitles) and the seek-preview decoder. A v* tag publishes luma-<version>.apk, the name the in-app update
+# looks for (version from pkg/appinfo.json: keep the tag and that file in step).
 name: Android APK
 
 on:
@@ -89,6 +90,29 @@ jobs:
             ENGINE_JOBS=$(nproc) tools/build-engine.sh "atv-${t%%:*}"
           done
 
+      - name: Cache the converter and the previews
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/atv-arm64-v8a/libsbdts.so
+            build/atv-armeabi-v7a/libsbdts.so
+            build/atv-prev
+          key: ffmpeg-${{ env.NDK_VERSION }}-${{ hashFiles('tools/build-ffmpeg.sh', 'tools/androidtv/build-prev.sh', 'tools/dts/**', 'tools/dovi/**') }}
+
+      - name: Converter (Dolby Vision, picture subtitles) and seek previews
+        run: |
+          set -e
+          if [ -f build/atv-arm64-v8a/libsbdts.so ] && [ -f build/atv-armeabi-v7a/libsbdts.so ] && [ -f build/atv-prev/arm64-v8a/libsbprev.so ] && [ -f build/atv-prev/armeabi-v7a/libsbprev.so ]; then echo cached; exit 0; fi
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          NB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$NB/aarch64-linux-android21-clang" AR_aarch64_linux_android="$NB/llvm-ar"
+          export CC_armv7_linux_androideabi="$NB/armv7a-linux-androideabi21-clang" AR_armv7_linux_androideabi="$NB/llvm-ar"
+          export FFMPEG_JOBS=$(nproc)
+          mkdir -p "$ORIGIN_BUILD/src"
+          tools/build-ffmpeg.sh atv-arm64
+          tools/build-ffmpeg.sh atv-armv7
+          tools/androidtv/build-prev.sh
+
       - name: Built-in keys
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
@@ -130,7 +154,7 @@ jobs:
           set -e
           for ABI in arm64-v8a armeabi-v7a; do
             J=androidtv/app/src/main/jniLibs/$ABI; mkdir -p "$J"; rm -f "$J"/*.so
-            cp build/atv-$ABI/deps/lib/libSDL2.so build/atv-$ABI/deps/lib/libcurl.so build/atv-$ABI/libmain.so build/atv-$ABI/libsbengine.so "$J/"
+            cp build/atv-$ABI/deps/lib/libSDL2.so build/atv-$ABI/deps/lib/libcurl.so build/atv-$ABI/libmain.so build/atv-$ABI/libsbengine.so build/atv-$ABI/libsbdts.so build/atv-prev/$ABI/libsbprev.so "$J/"
           done
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > androidtv/local.properties
           TASK=assemble$(echo "${MODE:0:1}" | tr a-z A-Z)${MODE:1}
@@ -138,7 +162,7 @@ jobs:
           VERSION=$(python3 -c 'import json; print(json.load(open("pkg/appinfo.json"))["version"])')
           mkdir -p dist
           SRC=$(ls androidtv/app/build/outputs/apk/$MODE/*.apk | head -1)
-          cp "$SRC" "dist/luma-$VERSION-${GITHUB_SHA::7}-$MODE.apk"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then cp "$SRC" "dist/luma-$VERSION.apk"; else cp "$SRC" "dist/luma-$VERSION-${GITHUB_SHA::7}-$MODE.apk"; fi
           ls -lh dist
 
       - uses: actions/upload-artifact@v4

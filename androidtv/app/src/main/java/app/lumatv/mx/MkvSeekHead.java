@@ -1,4 +1,4 @@
-package app.stremioorigin.tv;
+package app.lumatv.mx;
 
 import android.net.Uri;
 import android.util.Log;
@@ -27,7 +27,7 @@ import java.util.Map;
    something unexpected, the file plays as before (unseekable), never worse. */
 @OptIn(markerClass = UnstableApi.class)
 final class MkvSeekHead {
-  private static final String TAG = "StremioOrigin";
+  private static final String TAG = "Luma";
   private static final int ID_SEEK_HEAD = 0x114D9B74, ID_SEEK = 0x4DBB, ID_CUES = 0x1C53BB6B, ID_CLUSTER = 0x1F43B675;
   private static Field fSeekEntryId, fSeekEntryPos, fCuesPos, fSentSeekMap, fSeekForCues, fSeekForCuesOn, fAfterCues, fOutput, fDurationUs;
   private static Field dSub, dFlags, dTrans; /* DefaultExtractorsFactory's own settings, to make the same extractor */

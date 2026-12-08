@@ -1,4 +1,4 @@
-package app.stremioorigin.tv;
+package app.lumatv.mx;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

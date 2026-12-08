@@ -1,4 +1,4 @@
-/* Android TV: the platform calls (plat.h, mem.h) over SDL's activity (app/stremioorigin/tv/MainActivity). Java copies
+/* Android TV: the platform calls (plat.h, mem.h) over SDL's activity (app/lumatv/mx/MainActivity). Java copies
    the bundled assets to the app's files folder before the app starts (fonts and dictionaries are read as files) and
    answers the questions here (the device, its screen, what it decodes); the remote's keys Java takes first come in
    through nativeTvKey as SDL key events. The app itself is the TV app, unchanged: the same screens, the same rules. */
@@ -35,9 +35,9 @@ static volatile int logReady; /* stderr reaches the kept log (applog started): J
 
 /* Java's log lines (MainActivity.log): into the app's own log, so shared logs have them (the player's buffer, the
    screen mode, the decoders found, the home screen's rows, the update's steps); before the start, the system log only */
-JNIEXPORT void JNICALL Java_app_stremioorigin_tv_MainActivity_nativeLog(JNIEnv *e, jclass c, jstring s) {
+JNIEXPORT void JNICALL Java_app_lumatv_mx_MainActivity_nativeLog(JNIEnv *e, jclass c, jstring s) {
   (void)c; if (!s) return; const char *u = (*e)->GetStringUTFChars(e, s, NULL); if (!u) return;
-  if (logReady) fprintf(stderr, "%s\n", u); else __android_log_write(ANDROID_LOG_INFO, "StremioOrigin", u);
+  if (logReady) fprintf(stderr, "%s\n", u); else __android_log_write(ANDROID_LOG_INFO, "Luma", u);
   (*e)->ReleaseStringUTFChars(e, s, u);
 }
 /* the screen going off and on again (MainActivity.powerWatch: Android's screen-off / screen-on, the box asleep or awake,
@@ -45,13 +45,13 @@ JNIEXPORT void JNICALL Java_app_stremioorigin_tv_MainActivity_nativeLog(JNIEnv *
    session that ends with the screen off is never reported, and nothing is watched for a freeze meanwhile */
 /* the network as Java's watch tells it on a change: one "[ctx] net" line, and Share logs' network line (crashrep_net) */
 /* the sound's way out on a change (Java's audioWatch): "[ctx] audio ...", written only when it differs */
-JNIEXPORT jboolean JNICALL Java_app_stremioorigin_tv_MainActivity_nativeAudio(JNIEnv *e, jclass c, jstring s) {
+JNIEXPORT jboolean JNICALL Java_app_lumatv_mx_MainActivity_nativeAudio(JNIEnv *e, jclass c, jstring s) {
   (void)c; if (!logReady || !s) return JNI_FALSE; const char *l = (*e)->GetStringUTFChars(e, s, NULL); if (!l) return JNI_FALSE;
   crashrep_ctx("audio", "%s", l); (*e)->ReleaseStringUTFChars(e, s, l); return JNI_TRUE; }
-JNIEXPORT jboolean JNICALL Java_app_stremioorigin_tv_MainActivity_nativeNet(JNIEnv *e, jclass c, jstring s) {
+JNIEXPORT jboolean JNICALL Java_app_lumatv_mx_MainActivity_nativeNet(JNIEnv *e, jclass c, jstring s) {
   (void)c; if (!logReady || !s) return JNI_FALSE; const char *l = (*e)->GetStringUTFChars(e, s, NULL); if (!l) return JNI_FALSE;
   crashrep_set_net(l); (*e)->ReleaseStringUTFChars(e, s, l); return JNI_TRUE; }
-JNIEXPORT void JNICALL Java_app_stremioorigin_tv_MainActivity_nativePower(JNIEnv *e, jclass c, jboolean on) {
+JNIEXPORT void JNICALL Java_app_lumatv_mx_MainActivity_nativePower(JNIEnv *e, jclass c, jboolean on) {
   (void)e; (void)c; if (!on) applog_heartbeat(0); /* (the watchdog told at once, as on going behind: a loop held up in the swap as the screen goes off is no freeze) */
   if (logReady) crashrep_power(on ? "Active" : "Screen Off"); }
 /* shared logs' device line (core/applog.c): this build's processor, the RAM, the storage left, how the last session
@@ -68,7 +68,7 @@ const char *plat_log_header(void) {
   return h;
 }
 
-/* stderr to the system log (adb logcat -s StremioOrigin), line by line; the app's own kept log gets every line too */
+/* stderr to the system log (adb logcat -s Luma), line by line; the app's own kept log gets every line too */
 static int logPipe[2];
 /* the start's own log (<files>/data/laststart.txt, begun by Java at each open): every line of the first 256 KB, written
    at once, so a start that dies or gives up in its first seconds leaves its lines for the next open to show
@@ -77,8 +77,8 @@ int atvStartFd = -1;
 static void start_write(const char *s, size_t n) { static size_t total; if (atvStartFd < 0 || total > 256 * 1024) return; total += n; if (write(atvStartFd, s, n) < 0) { } }
 static void *log_thread(void *a) { (void)a; char buf[2048]; size_t n = 0; ssize_t r;
   while ((r = read(logPipe[0], buf + n, sizeof buf - 1 - n)) > 0) { n += (size_t)r; buf[n] = 0; char *s = buf, *e;
-    while ((e = strchr(s, '\n'))) { *e = 0; __android_log_write(ANDROID_LOG_INFO, "StremioOrigin", s); start_write(s, strlen(s)); start_write("\n", 1); s = e + 1; }
-    n = strlen(s); memmove(buf, s, n + 1); if (n >= sizeof buf - 1) { __android_log_write(ANDROID_LOG_INFO, "StremioOrigin", buf); start_write(buf, n); start_write("\n", 1); n = 0; } }
+    while ((e = strchr(s, '\n'))) { *e = 0; __android_log_write(ANDROID_LOG_INFO, "Luma", s); start_write(s, strlen(s)); start_write("\n", 1); s = e + 1; }
+    n = strlen(s); memmove(buf, s, n + 1); if (n >= sizeof buf - 1) { __android_log_write(ANDROID_LOG_INFO, "Luma", buf); start_write(buf, n); start_write("\n", 1); n = 0; } }
   return NULL; }
 /* a crash: what is still in the pipe goes straight to the start's log (the log thread dies with the process) */
 void atv_crash_drain(void) {
@@ -138,7 +138,7 @@ unsigned char *atv_jpeg_decode(const unsigned char *data, size_t len, int bw, in
 }
 
 /* ---- the remote: keys Java takes before SDL (colour keys, channel keys, the media keys, Menu), as key events ---- */
-JNIEXPORT void JNICALL Java_app_stremioorigin_tv_MainActivity_nativeTvKey(JNIEnv *env, jclass c, jint code, jboolean down, jint repeat) {
+JNIEXPORT void JNICALL Java_app_lumatv_mx_MainActivity_nativeTvKey(JNIEnv *env, jclass c, jint code, jboolean down, jint repeat) {
   (void)env; (void)c; SDL_Event ev; memset(&ev, 0, sizeof ev);
   ev.type = down ? SDL_KEYDOWN : SDL_KEYUP; ev.key.state = down ? SDL_PRESSED : SDL_RELEASED; ev.key.repeat = repeat > 0;
   ev.key.keysym.scancode = (SDL_Scancode)(ATV_KEY_BASE + code); ev.key.keysym.sym = 0; ev.key.timestamp = SDL_GetTicks();

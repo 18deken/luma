@@ -256,7 +256,7 @@ static char *make_body(char code[5]) {
   char *t = read_file(pendTxt, NULL); if (!t) return NULL;
   size_t n = strlen(t) + 3200; char *all = malloc(n); if (!all) { free(t); return NULL; }
   char ctx[2600]; crash_context(t, ctx, sizeof ctx);
-  snprintf(all, n, "Stremio Origin %s report\napp %s (build %.12s) %s %s\n%s\nsignature %s\n%s\n== the %s ==\n%s", kind, update_current(), applog_build_id(), PLATFORM, ARCH, plat_device_name(), sig, ctx, kind, t); free(t);
+  snprintf(all, n, "Luma %s report\napp %s (build %.12s) %s %s\n%s\nsignature %s\n%s\n== the %s ==\n%s", kind, update_current(), applog_build_id(), PLATFORM, ARCH, plat_device_name(), sig, ctx, kind, t); free(t);
   char *s = logscrub_share(all); free(all); if (!s) return NULL;
   unsigned char pub[65]; char *sealed = NULL;
   if (logseal_code(code) && logseal_unb64(applog_pubkey(), pub, sizeof pub) == 65) sealed = logseal_seal(code, pub, s, strlen(s));
