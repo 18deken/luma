@@ -1,0 +1,138 @@
+# Builds the Android APK (TV and phone) on every push and on demand (Actions > Android APK > Run workflow).
+# The APK is attached to the run as an artifact ("luma-apk"). A tag v* also publishes it as a GitHub release.
+#
+# Optional repository secrets (Settings > Secrets and variables > Actions):
+#   TMDB_API_KEY, TRAKT_CLIENT_ID      the app's built-in keys (without them each user enters their own)
+#   KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+#                                      a release keystore (base64 of the .jks); without it the APK is a debug build
+#                                      signed with a debug key kept between runs, so updates install over each other
+# Not built here (optional, as in tools/androidtv/apk.sh): the torrent engine, the Dolby Vision converter and the
+# seek-preview decoder; the app runs without them (no torrents, no DV conversion, no seek previews).
+name: Android APK
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: 27.2.12479018
+  SDL_VERSION: 2.30.12
+  MBEDTLS_VERSION: 3.6.2
+  CURL_VERSION: 8.11.1
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Tools (NDK, CMake, Ninja)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build >/dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
+          echo "NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ORIGIN_BUILD=$RUNNER_TEMP/origin-build" >> "$GITHUB_ENV"
+
+      - name: Cache native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/atv-arm64-v8a/deps
+            build/atv-armeabi-v7a/deps
+          key: deps-${{ env.NDK_VERSION }}-sdl${{ env.SDL_VERSION }}-mbedtls${{ env.MBEDTLS_VERSION }}-curl${{ env.CURL_VERSION }}-${{ hashFiles('tools/androidtv/build-deps.sh') }}
+
+      - name: Sources of the native dependencies
+        run: |
+          set -e
+          [ -f build/atv-arm64-v8a/deps/lib/libSDL2.so ] && [ -f build/atv-armeabi-v7a/deps/lib/libSDL2.so ] && { echo "cached"; exit 0; }
+          mkdir -p "$ORIGIN_BUILD/src" "$ORIGIN_BUILD/mac"
+          curl -fsSL -o "$ORIGIN_BUILD/src/mbedtls-$MBEDTLS_VERSION.tar.bz2" "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-$MBEDTLS_VERSION/mbedtls-$MBEDTLS_VERSION.tar.bz2"
+          curl -fsSL -o "$ORIGIN_BUILD/src/curl-$CURL_VERSION.tar.xz" "https://curl.se/download/curl-$CURL_VERSION.tar.xz"
+          curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz" | tar xz -C "$ORIGIN_BUILD/mac"
+
+      - name: Native dependencies (SDL2, mbedTLS, curl)
+        run: |
+          tools/androidtv/build-deps.sh arm64-v8a
+          tools/androidtv/build-deps.sh armeabi-v7a
+
+      - name: Built-in keys
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+        run: |
+          mkdir -p "$ORIGIN_BUILD"
+          { [ -n "$TMDB_API_KEY" ] && echo "TMDB_API_KEY=$TMDB_API_KEY"; [ -n "$TRAKT_CLIENT_ID" ] && echo "TRAKT_CLIENT_ID=$TRAKT_CLIENT_ID"; true; } > "$ORIGIN_BUILD/keys.env"
+
+      - name: The app (64-bit and 32-bit)
+        run: |
+          tools/build.sh atv-arm64
+          tools/build.sh atv-armv7
+
+      - name: Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p "$HOME/origin-build/android/keys"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$HOME/origin-build/android/keys/tv.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$HOME/origin-build/android/keys/tv.jks" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > "$HOME/origin-build/android/keys/tv.properties"
+            echo "MODE=release" >> "$GITHUB_ENV"
+          else
+            echo "MODE=debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Debug key kept between runs
+        if: env.MODE == 'debug'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: APK
+        run: |
+          set -e
+          for ABI in arm64-v8a armeabi-v7a; do
+            J=androidtv/app/src/main/jniLibs/$ABI; mkdir -p "$J"; rm -f "$J"/*.so
+            cp build/atv-$ABI/deps/lib/libSDL2.so build/atv-$ABI/deps/lib/libcurl.so build/atv-$ABI/libmain.so "$J/"
+          done
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > androidtv/local.properties
+          TASK=assemble$(echo "${MODE:0:1}" | tr a-z A-Z)${MODE:1}
+          gradle -p androidtv "$TASK" --console=plain
+          VERSION=$(python3 -c 'import json; print(json.load(open("pkg/appinfo.json"))["version"])')
+          mkdir -p dist
+          SRC=$(ls androidtv/app/build/outputs/apk/$MODE/*.apk | head -1)
+          cp "$SRC" "dist/luma-$VERSION-${GITHUB_SHA::7}-$MODE.apk"
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luma-apk
+          path: dist/*.apk
+
+      - name: Release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
