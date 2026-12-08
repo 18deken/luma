@@ -1,0 +1,104 @@
+name: Build ATV Luma Android TV APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "ci/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atv-luma-android-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-tv:
+    name: Build universal Android TV APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      APPID: com.atvluma.androidtv
+      API: "21"
+      ANDROID_NDK_HOST_TAG: linux-x86_64
+      ORIGIN_BUILD: \${{ runner.temp }}/origin-build
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install build tools and Android NDK
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build python3 curl unzip zip pkg-config
+          sdkmanager --install "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          mkdir -p "$ORIGIN_BUILD/src" "$ORIGIN_BUILD/mac"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Download pinned native dependency sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o "$ORIGIN_BUILD/src/mbedtls-3.6.2.tar.bz2" \
+            https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
+          curl -fL --retry 3 -o "$ORIGIN_BUILD/src/curl-8.11.1.tar.xz" \
+            https://curl.se/download/curl-8.11.1.tar.xz
+          curl -fL --retry 3 -o "$ORIGIN_BUILD/SDL2-2.30.12.tar.gz" \
+            https://www.libsdl.org/release/SDL2-2.30.12.tar.gz
+          mkdir -p "$ORIGIN_BUILD/mac/SDL2-2.30.12"
+          tar -xzf "$ORIGIN_BUILD/SDL2-2.30.12.tar.gz" -C "$ORIGIN_BUILD/mac/SDL2-2.30.12" --strip-components=1
+          echo "SDLSRC=$ORIGIN_BUILD/mac/SDL2-2.30.12" >> "$GITHUB_ENV"
+
+      - name: Build SDL2, mbedTLS and curl for both Android ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools/androidtv/build-deps.sh arm64-v8a
+          tools/androidtv/build-deps.sh armeabi-v7a
+
+      - name: Build ATV Luma native app libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools/build.sh atv-arm64
+          tools/build.sh atv-armv7
+
+      - name: Build torrent engine for both Android ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools/build-engine.sh atv-arm64
+          tools/build-engine.sh atv-armv7
+
+      - name: Package universal APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools/androidtv/apk.sh debug
+          ls -lh dist/atv-luma-*-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATV-Luma-Android-TV
+          path: dist/atv-luma-*-debug.apk
+          if-no-files-found: error
+          retention-days: 14
