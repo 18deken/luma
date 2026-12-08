@@ -35,16 +35,16 @@
 
 #define MAXROWS 128 /* every installed catalog has its row (the answers' tokens carry the row in 7 bits) */
 #define FEAT_ROW (MAXROWS - 1) /* a token's row for a spotlight title */
-#define ROWS_TOP 478.0f             /* a focused row ends ~80 px above the bottom edge */
+#define ROWS_TOP 520.0f             /* a focused row ends ~80 px above the bottom edge */
 #define HERO_X 48.0f
 #define HERO_Y 100.0f
 #define HERO_W (SB_W * 0.52f)
 /* the boards' cards: fewer, bigger (about five and a half across, one row in full view) */
-#define RC_W 300.0f
-#define RC_H 450.0f
+#define RC_W 240.0f
+#define RC_H 360.0f
 #define RW_W 500.0f
 #define RW_H 281.0f
-#define RGAP 28.0f
+#define RGAP 24.0f
 #define GC_W 200.0f          /* Discover's grid: smaller than a row's posters (180 x 270 until 2026-11-08: a touch bigger, the user; still 8 a line) */
 #define GC_H 300.0f
 #define FILT_H 104.0f        /* Discover's filter strip (it stays put above the grid) */
