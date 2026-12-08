@@ -2,6 +2,7 @@
 #include <pthread.h>
 #include "core/notify.h"
 #include "core/stremio.h"
+#include "core/iptv.h"
 #include "core/scrobble.h"
 #include "core/traktrows.h"
 #include "core/traktwatch.h"
@@ -1135,6 +1136,7 @@ int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int m
 }
 /* only >= 0: that one of the addons serving the video (in the user's order), alone */
 static unsigned streams_req(const char *type, const char *vid, int only, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud) {
+  if (iptv_is(vid)) { (void)type; (void)only; (void)ans; probeNext = 0; return iptv_streams(vid, part, done, ud); } /* (Luma: an IPTV channel answers with its own address) */
   cJSON *a = sb_addons(); StreamReq *r = calloc(1, sizeof *r); r->tok = ++streamTok; r->part = part; r->done = done; r->ans = ans; r->ud = ud; r->keep = probeNext; copy_str(r->vid, sizeof r->vid, vid);
   const cJSON *own = video_streams(type, vid);
   if (own && only > 0) own = NULL, a = NULL; /* (its own list is the one group) */

@@ -13,6 +13,8 @@ void board_invalidate(void); /* (the phone's Home: rows built again on its next 
 #include <stdlib.h>
 #include <string.h>
 #include "phone/phone.h"
+#include "core/iptv.h"
+#include "core/httpd.h"
 #include "core/taste.h"
 #include "core/keys.h"
 #include "core/i18n.h"
@@ -535,11 +537,14 @@ static float rows_page(float y) {
   arYOk = 1;
   return arTop + arN * AR_UH + 30; }
 
+/* Luma: the IPTV lists' page, in this phone's own browser (the app's little server on 127.0.0.1) */
+static void iptv_act(int a, int b) { (void)a; (void)b; char u[300]; if (httpd_url_local("/iptv", u, sizeof u)) { if (!pplat_open_url(u)) toast(u, 4000, NULL); } else toast(T("Could not open the page. Try again."), 2600, NULL); }
 static float main_list(float y) {
       const cJSON *u = store_node("user"); int in = sb_signed_in(); (void)u;
       if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
-      y += head(y, T("Watch")); grp(y, 2);
+      y += head(y, T("Watch")); grp(y, 3);
       nav_row(y, "st_play", TINT_GREEN, T("Playback"), T("Best stream, next episode, seek step"), P_PLAY); y += RH;
+      { char sub[64]; int n = iptv_count(); if (n) snprintf(sub, sizeof sub, "%s: %d", T("Lists"), n); else snprintf(sub, sizeof sub, "%s", T("M3U lists and Xtream accounts in Live TV")); act_row(y, "ph_tv", TINT_TEAL, T("IPTV lists"), sub, iptv_act, 0); y += RH; } /* Luma */
       nav_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
       y += head(y, T("Screens")); grp(y, 2);
       nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Spoilers"), P_LOOK); y += RH;

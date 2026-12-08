@@ -1,6 +1,7 @@
 #include "core/httpd.h"
 #include "core/app.h"
 #include "core/i18n.h"
+#include "core/iptv.h"
 #include <stdio.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -41,7 +42,12 @@ static const char *PK[] = { "Search on TV", "Search on your TV", "What you type 
   "API key", "Save", "Checking\xe2\x80\xa6", "Saved. You can close this page.", "TMDB didn\xe2\x80\x99t accept this key.",
   "Ratings and reviews", "Ratings and reviews from Trakt", "Paste your Trakt Client ID. To get one:", "open", "sign in, then Settings \xe2\x80\xba Your API Apps \xe2\x80\xba New Application. Any name; as the redirect URI paste",
   "then Save and copy the Client ID.", "Client ID", "Trakt didn\xe2\x80\x99t accept this id.", "This code has changed. Scan the code on your TV again.",
-  "Report a bug / Share logs", "Add a note (optional)" };
+  "Report a bug / Share logs", "Add a note (optional)",
+  /* Luma: the IPTV lists page */
+  "IPTV lists", "Your IPTV lists", "M3U lists and Xtream Codes accounts. Their channels show up in Live TV, on this device.", "Add a list",
+  "M3U link", "Xtream Codes", "Name (optional)", "List address (http://â¦)", "Server (http://host:port)", "Username", "Password", "Add",
+  "No lists yet.", "channels", "Loadingâ¦", "No connection to the list", "The server refused the list", "No channels in it", "The account was not accepted",
+  "On", "Off", "Remove", "Added. Its channels arrive in a moment.", "Check the details and try again.", "Remove this list?", "Turn on", "Turn off" };
 #define NPK (int)(sizeof PK / sizeof PK[0])
 static struct { char lang[8]; int rtl; char *t[NPK]; } str;
 
@@ -96,6 +102,37 @@ static void head(Buf *b, const char *title) {
     "#w{position:fixed;inset:0;z-index:0;pointer-events:none}"
     ".go #w{animation:up .7s cubic-bezier(.3,.7,.3,1)}@keyframes up{0%{transform:none;opacity:1}45%{transform:translateY(-14vh) scale(1.06);opacity:.55}100%{transform:none;opacity:1}}"
     "</style></head><body><div id=\"w\"><div class=\"g\" id=\"g1\"></div><div class=\"g\" id=\"g2\"></div></div>");
+}
+/* Luma: the IPTV lists (M3U, Xtream): the ones there (on / off, remove) and a form for a new one */
+static void iptv_page(Buf *b) {
+  head(b, pt("IPTV lists")); b_s(b, "<style>.c{max-width:560px;background:#1e1e22;border:1px solid #2c2c31;border-radius:16px;padding:14px 16px;margin:0 0 12px;display:flex;align-items:center;gap:12px}"
+    ".c b{display:block;font-size:17px}.c span{color:#a9a3c0;font-size:14px}.c .x{margin-left:auto;display:flex;gap:8px}.c button{margin:0;padding:9px 14px;font-size:14px;border-radius:10px}"
+    ".gb{background:#2a2a2f!important;color:#fff!important}.t{display:flex;gap:8px;margin:6px 0 14px}.t button{margin:0;background:#2a2a2f;color:#fff}.t button.on{background:var(--a);color:#1a1405}"
+    "input{margin-bottom:10px}h2{font-size:18px;margin:26px 0 12px}button{color:#1a1405}body{background:#121214}#w{display:none}</style>");
+  b_s(b, "<h1>"); hx(b, pt("Your IPTV lists")); b_s(b, "</h1><p>"); hx(b, pt("M3U lists and Xtream Codes accounts. Their channels show up in Live TV, on this device.")); b_s(b, "</p><div id=\"L\"></div>");
+  b_s(b, "<h2>"); hx(b, pt("Add a list")); b_s(b, "</h2><div class=\"t\"><button id=\"tm\" class=\"on\">"); hx(b, pt("M3U link")); b_s(b, "</button><button id=\"tx\">"); hx(b, pt("Xtream Codes")); b_s(b, "</button></div>");
+  b_s(b, "<input id=\"nm\" autocomplete=\"off\" placeholder=\""); hx(b, pt("Name (optional)")); b_s(b, "\">");
+  b_s(b, "<input id=\"u\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" inputmode=\"url\" placeholder=\""); hx(b, pt("List address (http://\xe2\x80\xa6)")); b_s(b, "\">");
+  b_s(b, "<div id=\"xf\" style=\"display:none\"><input id=\"us\" dir=\"ltr\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\""); hx(b, pt("Username")); b_s(b, "\">");
+  b_s(b, "<input id=\"pw\" type=\"password\" dir=\"ltr\" autocomplete=\"off\" placeholder=\""); hx(b, pt("Password")); b_s(b, "\"></div><button id=\"ad\">"); hx(b, pt("Add")); b_s(b, "</button><small id=\"s\"></small><script>");
+  b_s(b, "var W={ch:"); js(b, pt("channels")); b_s(b, ",ld:"); js(b, pt("Loading\xe2\x80\xa6")); b_s(b, ",no:"); js(b, pt("No lists yet.")); b_s(b, ",e1:"); js(b, pt("No connection to the list"));
+  b_s(b, ",e2:"); js(b, pt("The server refused the list")); b_s(b, ",e3:"); js(b, pt("No channels in it")); b_s(b, ",e4:"); js(b, pt("The account was not accepted"));
+  b_s(b, ",on:"); js(b, pt("Turn off")); b_s(b, ",off:"); js(b, pt("Turn on")); b_s(b, ",rm:"); js(b, pt("Remove")); b_s(b, ",rmq:"); js(b, pt("Remove this list?"));
+  b_s(b, ",ok:"); js(b, pt("Added. Its channels arrive in a moment.")); b_s(b, ",bad:"); js(b, pt("Check the details and try again.")); b_s(b, ",net:"); js(b, pt("Can\xe2\x80\x99t reach the TV")); b_s(b, ",u1:"); js(b, pt("List address (http://\xe2\x80\xa6)")); b_s(b, ",u2:"); js(b, pt("Server (http://host:port)")); b_s(b, "};"
+    "var P=location.pathname,K='m3u',$=function(i){return document.getElementById(i)};"
+    "function q(u,f){var x=new XMLHttpRequest();x.open('GET',P+u);x.onload=function(){f(x)};x.onerror=function(){$('s').textContent=W.net};x.send();}"
+    "function e(t){var d=document.createElement('div');d.textContent=t;return d.innerHTML}"
+    "function ld(){q('/list',function(x){var a=[];try{a=JSON.parse(x.responseText)}catch(_){}var h='',busy=0;"
+      "a.forEach(function(s){var st=s.busy?W.ld:s.err?W['e'+s.err]:(s.n+' '+W.ch);busy|=s.busy;"
+      "h+='<div class=c><div><b>'+e(s.name)+'</b><span>'+(s.kind=='xtream'?'Xtream':'M3U')+' \u00b7 '+e(s.on?st:'\u2014')+'</span></div><div class=x>'"
+      "+'<button class=gb data-t='+s.id+'>'+(s.on?W.on:W.off)+'</button><button class=gb data-r='+s.id+'>'+W.rm+'</button></div></div>'});"
+      "$('L').innerHTML=h||'<p>'+W.no+'</p>';if(busy)setTimeout(ld,2500)})}"
+    "$('L').onclick=function(v){var t=v.target;if(t.dataset.t)tg(t.dataset.t);if(t.dataset.r)rm(t.dataset.r)};function tg(i){q('/on?id='+i,ld)}function rm(i){if(confirm(W.rmq))q('/del?id='+i,ld)}"
+    "function tab(k){K=k;$('tm').className=k=='m3u'?'on':'';$('tx').className=k=='xtream'?'on':'';$('xf').style.display=k=='xtream'?'':'none';$('u').placeholder=k=='m3u'?W.u1:W.u2}"
+    "$('tm').onclick=function(){tab('m3u')};$('tx').onclick=function(){tab('xtream')};"
+    "$('ad').onclick=function(){var u='/add?kind='+K+'&name='+encodeURIComponent($('nm').value)+'&url='+encodeURIComponent($('u').value.trim())+'&user='+encodeURIComponent($('us').value.trim())+'&pass='+encodeURIComponent($('pw').value);"
+      "q(u,function(x){if(x.status===204){$('s').textContent=W.ok;$('nm').value=$('u').value=$('us').value=$('pw').value='';setTimeout(ld,600)}else $('s').textContent=W.bad})};"
+    "ld();</script></body></html>");
 }
 static void stale_page(Buf *b) { /* an old code (the app started again since), or a mistyped address: say so, not a bare error */
   head(b, pt("Search on TV")); b_s(b, "<h1>"); hx(b, pt("This code has changed. Scan the code on your TV again.")); b_s(b, "</h1></body></html>"); }
@@ -195,9 +232,14 @@ static void handle(int fd) {
   const char *rest = NULL;
   if (!strncmp(target, "/t/", 3) && strlen(target) >= 19 && !strncmp(target + 3, tok, 16)) {
     rest = target + 19;
-    if (*rest && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set")) rest = NULL; }
+    if (*rest && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/list") && strcmp(rest, "/iptv/add") && strcmp(rest, "/iptv/del") && strcmp(rest, "/iptv/on") && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set")) rest = NULL; }
   if (!rest) { if (!strncmp(target, "/t/", 3) || !strcmp(target, "/")) { Buf b = { 0 }; pthread_mutex_lock(&mu); stale_page(&b); pthread_mutex_unlock(&mu); reply(fd, 404, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p); } else reply(fd, 404, NULL, NULL, 0); return; }
   if (strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts/set") && strcmp(rest, "/note/set")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */
+  /* Luma: the IPTV lists' calls (core/iptv.c keeps them under its own lock) */
+  if (!strcmp(rest, "/iptv/list")) { char *j = iptv_list_json(); reply(fd, 200, "Content-Type: application/json\r\n", j ? j : "[]", j ? strlen(j) : 2); free(j); return; }
+  if (!strcmp(rest, "/iptv/add")) { char kind[16], name[256], url[2048], user[256], pass[256]; qparam(q, "kind", kind, sizeof kind); qparam(q, "name", name, sizeof name); qparam(q, "url", url, sizeof url); qparam(q, "user", user, sizeof user); qparam(q, "pass", pass, sizeof pass);
+    char nm[200]; clean_text_n(name, nm, sizeof nm, 60); reply(fd, iptv_add(kind, nm, url, user, pass) ? 204 : 400, NULL, NULL, 0); return; }
+  if (!strcmp(rest, "/iptv/del") || !strcmp(rest, "/iptv/on")) { char id[32]; qparam(q, "id", id, sizeof id); int ok = rest[6] == 'd' ? iptv_remove(id) : iptv_toggle(id); reply(fd, ok ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/ts/set")) { char key[1024]; qparam(q, "key", key, sizeof key); pthread_mutex_lock(&mu); int (*fn)(const char *) = tsFn; pthread_mutex_unlock(&mu); reply(fd, fn && fn(key) ? 204 : 400, NULL, NULL, 0); return; }
   if (!strcmp(rest, "/tmdb/set") || !strcmp(rest, "/trakt/set")) {
     char key[1024]; qparam(q, "key", key, sizeof key);
@@ -215,7 +257,7 @@ static void handle(int fd) {
     pthread_mutex_lock(&mu); typed.seq++; snprintf(typed.text, sizeof typed.text, "%s", t); pthread_mutex_unlock(&mu);
     reply(fd, 204, NULL, NULL, 0); return; }
   Buf b = { 0 };
-  pthread_mutex_lock(&mu); if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/ts")) ts_page(&b); else if (!strcmp(rest, "/note")) note_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
+  pthread_mutex_lock(&mu); if (!strcmp(rest, "/iptv")) iptv_page(&b); else if (!strcmp(rest, "/tmdb")) tmdb_page(&b); else if (!strcmp(rest, "/trakt")) trakt_page(&b); else if (!strcmp(rest, "/ts")) ts_page(&b); else if (!strcmp(rest, "/note")) note_page(&b); else search_page(&b); pthread_mutex_unlock(&mu);
   reply(fd, 200, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p);
 }
 static void *conn_main(void *arg) {
@@ -292,6 +334,8 @@ static int lan_ip(char *out, size_t cap) {
     inet_ntop(AF_INET, &a, out, (socklen_t)cap); }
   freeifaddrs(ifs); return out[0] != 0;
 }
+/* Luma: the same page for this device's own browser (a phone opening its own lists page) */
+int httpd_url_local(const char *suffix, char *out, size_t cap) { out[0] = 0; if (!httpd_start()) return 0; snprintf(out, cap, "http://127.0.0.1:%d/t/%s%s", port, tok, suffix ? suffix : ""); return 1; }
 int httpd_url(const char *suffix, char *out, size_t cap) {
   char ip[64]; out[0] = 0;
   if (!httpd_start() || !lan_ip(ip, sizeof ip)) return 0;

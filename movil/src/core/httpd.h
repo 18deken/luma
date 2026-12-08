@@ -13,6 +13,7 @@ int  httpd_start(void);
 /* the address to put in a QR: "http://<LAN IP>:8099/t/<token><suffix>" (suffix "", "/tmdb", "/trakt", "/ts", "/note");
    0 (and "") when the TV has no network address. Starts the server. */
 int  httpd_url(const char *suffix, char *out, size_t cap);
+int  httpd_url_local(const char *suffix, char *out, size_t cap); /* Luma: http://127.0.0.1:<port>/t/<token><suffix>, for this device's own browser */
 /* the address as shown under a code, the token hidden ("/t/••••") */
 void httpd_url_shown(const char *url, char *out, size_t cap);
 /* text typed on the phone: the latest sequence number; when it is past `since`, the text (at most 80

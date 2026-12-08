@@ -1,4 +1,5 @@
 #include "core/live.h"
+#include "core/iptv.h"
 #include "core/app.h"
 #include "core/i18n.h"
 #include "core/json.h"
@@ -20,7 +21,7 @@
 int live_type(const char *type) { return type && (!strcmp(type, "tv") || !strcmp(type, "channel")); }
 
 /* ---- the channels: every live catalog's list ---- */
-#define MAXCAT 64
+#define MAXCAT 400 /* (Luma: an IPTV account brings a catalog per category, often a hundred and more) */
 /* a channel kept small (thousands of them: a full card's fields would be megabytes), made into a card when it is used */
 static struct { CatalogDef def; LiveCh *ch; int n, cap, skip; } cats[MAXCAT]; /* skip: where the next page starts */ static int ncat; static unsigned catGen; static double catAt = -1e9;
 static double now_s(void) { return SDL_GetTicks() / 1000.0; }
@@ -57,11 +58,18 @@ static void on_cat(ItemList *l, int cached, void *ud) {
 void live_refresh(int force) {
   static CatalogDef all[128]; static unsigned lastSig; int n = sb_home_defs(all, 128), k = 0;
   unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type)) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */
+  sig = (sig ^ iptv_gen()) * 16777619u; /* (and the IPTV lists as they stand: new channels from them rebuild the list) */
   if (!force && now_s() - catAt < 600 && sig == lastSig) return; /* (asked again every 10 minutes, or at once when the addons changed: one turned off or removed takes its channels with it) */
   lastSig = sig; catAt = now_s(); catGen++;
-  for (int i = 0; i < n && k < MAXCAT; i++) if (live_type(all[i].type)) {
+  for (int i = 0; i < n && k < 64; i++) if (live_type(all[i].type)) { /* (the addons' catalogs: 64 at most, their answers keep k in 6 bits) */
     if (k >= ncat || strcmp(cats[k].def.url, all[i].url)) cats[k].n = 0;
     cats[k].def = all[i]; if (ncat < k + 1) ncat = k + 1; /* (a cached answer comes back at once, inside the call) */ sb_catalog_url(all[i].url, all[i].type, 500, on_cat, ctok(k)); k++; }
+  /* Luma: the IPTV lists' groups after the addons' catalogs, each a catalog of its own (their channels copied in) */
+  for (int g = 0, ng = iptv_groups(); g < ng && k < MAXCAT; g++) { const char *t = NULL; const LiveCh *ch = NULL; int cn = iptv_group(g, &t, &ch); if (cn <= 0) continue;
+    LiveCh *cp = malloc(sizeof(LiveCh) * (size_t)cn); if (!cp) continue; memcpy(cp, ch, sizeof(LiveCh) * (size_t)cn);
+    if (k < ncat) free(cats[k].ch); memset(&cats[k], 0, sizeof cats[k]);
+    snprintf(cats[k].def.title, sizeof cats[k].def.title, "%s", t ? t : "IPTV"); snprintf(cats[k].def.type, sizeof cats[k].def.type, "tv"); snprintf(cats[k].def.url, sizeof cats[k].def.url, "iptv://%u/%d", iptv_gen(), g);
+    cats[k].ch = cp; cats[k].n = cats[k].cap = cn; if (ncat < k + 1) ncat = k + 1; k++; }
   for (int i = k; i < ncat; i++) { free(cats[i].ch); memset(&cats[i], 0, sizeof cats[i]); }
   ncat = k;
 }
@@ -340,6 +348,7 @@ static void recheck_tick(void) { static double t0, lastAt; static int next; doub
   { extern int hub_on(void); extern float app_idle(void); if (player_open() || hub_on() || app_idle() < 3) return; } /* (only when nothing moves: a list's items are 100-450 ms of work on a TV, never under the grid, a preview or a film) */
   lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, 500, on_cat, ctok(next)); next++; }
 void live_tick(void) { recheck_tick();
+  { static unsigned seen; iptv_tick(); if (iptv_gen() != seen) { seen = iptv_gen(); live_refresh(1); } } /* (Luma: the IPTV lists) */
   { static int lg = -1; static double at; if (lg < 0) lg = getenv("SB_LIVELOG") != NULL; if (lg && now_s() - at > 2) { at = now_s(); pthread_mutex_lock(&L.mu); fprintf(stderr, "[livelog] search: asked %d peek %d streams %d next %d found %d busy %d done %d tok %u | preview %d\n", L.asked, L.peek, L.ns, L.next, L.found, L.busy, L.done, L.tok, PK.st); pthread_mutex_unlock(&L.mu); } } /* (development) */
   probe_tick(); switch_tick();
   if (waitPic) { if (player_live() || !player_open() || now_s() - waitAt > 15) { waitPic = 0; card.tuning = 0; card.at = now_s(); } } /* the picture runs: tuned */
