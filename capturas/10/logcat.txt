@@ -1,0 +1,335 @@
+12-08 20:47:36.013 W/regulator(    0): Failed to create debugfs directory
+12-08 20:47:36.015 W/regulator-dummy(    0): Failed to create debugfs directory
+12-08 20:47:36.729 I/uvcvideo(    0): Unable to create debugfs directory
+12-08 20:47:43.900 W/init    (    0): Overriding previous 'ro.' property 'ro.dalvik.vm.native.bridge':'0' with new value 'libndk_translation.so'
+12-08 20:47:43.922 I/init    (    0): Setting property 'ro.build.fingerprint' to 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-08 20:47:43.976 I/init    (    0): Parsing file /system/etc/init/atrace_userdebug.rc...
+12-08 20:47:43.983 I/init    (    0): Parsing file /system/etc/init/bootstat-debug.rc...
+12-08 20:47:44.011 I/init    (    0): Parsing file /system/etc/init/init-debug.rc...
+12-08 20:47:44.018 I/init    (    0): Parsing file /system/etc/init/llkd-debuggable.rc...
+12-08 20:47:44.037 I/init    (    0): Parsing file /system/etc/init/ndk_translation.rc...
+12-08 20:47:44.056 I/init    (    0): Parsing file /system/etc/init/tombstoned.rc...
+12-08 20:47:44.858 I/apexd   (    0): Found /system/apex/com.android.art.debug.apex
+12-08 20:47:45.083 D/apexd   (    0): /system/apex/com.android.art.debug.apex: public key matches.
+12-08 20:47:45.085 I/apexd   (    0): Successfully mounted package /system/apex/com.android.art.debug.apex on /apex/com.android.art@1
+12-08 20:47:45.088 D/apexd   (    0): Successfully activated /system/apex/com.android.art.debug.apex package_name: com.android.art version: 1
+12-08 20:47:45.183 I/init    (    0): processing action (ro.enable.native.bridge.exec=1 && early-init) from (/system/etc/init/ndk_translation.rc:2)
+12-08 20:47:46.063 I/init    (    0): processing action (ro.debuggable=1 && init) from (/system/etc/init/hw/init.rc:1065)
+12-08 20:47:46.833 E/selinux (    0): SELinux:  Could not stat /sys/kernel/debug: No such file or directory.
+12-08 20:47:46.845 I/init    (    0): processing action (post-fs) from (/system/etc/init/atrace_userdebug.rc:7)
+12-08 20:47:47.036 I/apexd   (    0): Found /system/apex/com.android.art.debug.apex
+12-08 20:47:47.079 I/init    (    0): Encryption policy of /data/tombstones set to a9a3103b770242df7527fd9f9481ba4f v2 modes 1/4 flags 0x2
+12-08 20:47:47.547 D/apexd   (    0): /system/apex/com.android.art.debug.apex: public key matches.
+12-08 20:47:47.550 I/apexd   (    0): Successfully mounted package /system/apex/com.android.art.debug.apex on /apex/com.android.art@1
+12-08 20:47:47.553 D/apexd   (    0): Successfully activated /system/apex/com.android.art.debug.apex package_name: com.android.art version: 1
+12-08 20:47:47.923 I/tombstoned(  278): tombstoned successfully initialized
+12-08 20:47:48.026 I/init    (    0): processing action (ro.debuggable=1 && post-fs-data) from (/system/etc/init/clean_scratch_files.rc:1)
+12-08 20:47:48.030 I/init    (    0): Command 'exec_background - root root -- /system/bin/clean_scratch_files' action=ro.debuggable=1 && post-fs-data (/system/etc/init/clean_scratch_files.rc:2) took 0ms and failed: Could not start exec background service: File /system/bin/clean_scratch_files(labeled "u:object_r:system_file:s0") has incorrect label or no domain transition from u:r:init:s0 to another SELinux domain defined. Have you configured your service correctly? https://source.android.com/security/selinux/device-policy#label_new_services_and_address_denials
+12-08 20:47:48.110 I/init    (    0): processing action (post-fs-data) from (/system/etc/init/tombstoned.rc:10)
+12-08 20:47:48.112 I/init    (    0): starting service 'tombstoned'...
+12-08 20:47:48.114 I/init    (    0): Created socket '/dev/socket/tombstoned_crash', mode 666, user 1000, group 1000
+12-08 20:47:48.116 I/init    (    0): Created socket '/dev/socket/tombstoned_intercept', mode 666, user 1000, group 1000
+12-08 20:47:48.119 I/init    (    0): Created socket '/dev/socket/tombstoned_java_trace', mode 666, user 1000, group 1000
+12-08 20:47:48.583 I/init    (    0): Command 'setprop debug.stagefright.ccodec ${ro.kernel.qemu.media.ccodec}' action=boot (/vendor/etc/init/hw/init.ranchu.rc:77) took 0ms and failed: property 'ro.kernel.qemu.media.ccodec' doesn't exist while expanding '${ro.kernel.qemu.media.ccodec}'
+12-08 20:47:48.568 I/RenderEngine(  344): extensions: GL_EXT_debug_marker GL_EXT_robustness GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_standard_derivatives GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_alloc
+12-08 20:47:48.709 D/AndroidRuntime(  288): >>>>>> START com.android.internal.os.ZygoteInit uid 0 <<<<<<
+12-08 20:47:48.972 I/init    (    0): processing action (ro.debuggable=1) from (/system/etc/init/hw/init.rc:1058)
+12-08 20:47:48.781 I/AndroidRuntime(  288): Using default boot image
+12-08 20:47:48.781 I/AndroidRuntime(  288): Leaving lock profiling enabled
+12-08 20:47:48.784 I/zygote64(  288): option[24]=--generate-mini-debug-info
+12-08 20:47:48.784 I/zygote64(  288): option[40]=--generate-mini-debug-info
+12-08 20:47:48.784 I/zygote64(  288): option[42]=-XX:NativeBridge=libndk_translation.so
+12-08 20:47:48.784 I/zygote64(  288): option[45]=-Xfingerprint:google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys
+12-08 20:47:48.827 D/AndroidRuntime(  289): >>>>>> START com.android.internal.os.ZygoteInit uid 0 <<<<<<
+12-08 20:47:48.850 I/AndroidRuntime(  289): Using default boot image
+12-08 20:47:48.850 I/AndroidRuntime(  289): Leaving lock profiling enabled
+12-08 20:47:48.857 I/zygote  (  289): option[23]=--generate-mini-debug-info
+12-08 20:47:48.857 I/zygote  (  289): option[39]=--generate-mini-debug-info
+12-08 20:47:48.857 I/zygote  (  289): option[41]=-XX:NativeBridge=libndk_translation.so
+12-08 20:47:48.857 I/zygote  (  289): option[44]=-Xfingerprint:google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys
+12-08 20:47:49.139 I/init    (    0): processing action (ro.debuggable=1) from (/system/etc/init/llkd-debuggable.rc:1)
+12-08 20:47:49.144 I/init    (    0): processing action (ro.debuggable=*) from (/system/etc/init/llkd.rc:2)
+12-08 20:47:49.177 I/init    (    0): processing action (ro.dalvik.vm.isa.arm=x86 && ro.enable.native.bridge.exec=1) from (/system/etc/init/ndk_translation.rc:5)
+12-08 20:47:49.224 I/init    (    0): processing action (ro.dalvik.vm.isa.arm64=x86_64 && ro.enable.native.bridge.exec=1) from (/system/etc/init/ndk_translation.rc:9)
+12-08 20:47:49.235 I/init    (    0): processing action (debug.atrace.user_initiated= && persist.traced.enable=1) from (/system/etc/init/perfetto.rc:47)
+12-08 20:47:50.389 I/dex2oat32(  518): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=8 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --classpath-dir=/apex/com.android.permission/javalib --class-loader-context=PCL[/system/framework/com.android.location.provider.jar:/system/framework/services.jar:/system/framework/ethernet-service.jar] --generate-mini-debug-info --compact-dex-level=none --compilation-reason=server-dexopt
+12-08 20:47:50.430 I/dex2oat32(  523): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=8 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --classpath-dir=/apex/com.android.wifi/javalib --class-loader-context=PCL[/system/framework/com.android.location.provider.jar:/system/framework/services.jar:/system/framework/ethernet-service.jar:/apex/com.android.permission/javalib/service-permission.jar] --generate-mini-debug-info --compact-dex-level=none --compilation-reason=server-dexopt
+12-08 20:47:51.408 I/dex2oat32(  528): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=8 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --classpath-dir=/apex/com.android.ipsec/javalib --class-loader-context=PCL[/system/framework/com.android.location.provider.jar:/system/framework/services.jar:/system/framework/ethernet-service.jar:/apex/com.android.permission/javalib/service-permission.jar:/apex/com.android.wifi/javalib/service-wifi.jar] --generate-mini-debug-info --compact-dex-level=none --compilation-reason=server-dexopt
+12-08 20:48:03.002 I/PackageParser2(  504): Parse times for '/system/apex/com.android.art.debug.apex': parse=8974ms, update_cache=0 ms
+12-08 20:48:09.674 I/dex2oat32(  635): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.extservices/priv-app/GoogleExtServices --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:10.353 I/dex2oat32(  644): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.permission/priv-app/GooglePermissionController --class-loader-context=PCL[]{PCL[/system/framework/android.test.base.jar]} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:11.846 I/dex2oat32(  648): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.tethering/priv-app/TetheringGoogle --class-loader-context=PCL[]{PCL[/system/framework/android.test.base.jar]} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:12.167 I/dex2oat32(  652): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.cellbroadcast/priv-app/GoogleCellBroadcastServiceModule --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:12.365 I/dex2oat32(  658): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.mediaprovider/priv-app/MediaProviderGoogle --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:12.912 I/dex2oat32(  662): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.wifi/app/OsuLoginGoogle --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:14.171 I/dex2oat32(  666): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=quicken --classpath-dir=/apex/com.android.cellbroadcast/priv-app/GoogleCellBroadcastApp --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=first-boot
+12-08 20:48:14.883 I/ContentCaptureHelper(  504): Setting logging level to DEBUG
+12-08 20:48:16.052 D/AutofillManagerService(  504): setLogLevelFromSettings(): level=2, debug=true, verbose=false
+12-08 20:48:16.567 E/SupplicantStaIfaceHal(  504): Can't call setDebugParams, ISupplicant is null
+12-08 20:48:16.567 E/HostapdHal(  504): Can't call setDebugParams, IHostapd is null
+12-08 20:48:18.674 I/AndroidRuntime(  889): VM exiting with result code 0, cleanup skipped.
+12-08 20:48:18.752 I/AndroidRuntime(  897): VM exiting with result code 0, cleanup skipped.
+12-08 20:48:20.392 E/android.hardware.atrace@1.0-service(  206): Failed to enable tracing on: /sys/kernel/debug/tracing/events/mdss/enable
+12-08 20:48:20.392 E/android.hardware.atrace@1.0-service(  206): Failed to enable tracing on: /sys/kernel/debug/tracing/events/sde/enable
+12-08 20:48:20.392 E/android.hardware.atrace@1.0-service(  206): Failed to enable tracing on: /sys/kernel/debug/tracing/events/mali_systrace/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/mdss/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/sde/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/mali_systrace/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/kmem/ion_alloc_buffer_start/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to enable tracing on: /sys/kernel/debug/tracing/events/kmem/ion_alloc_buffer_start/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/mdss/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/sde/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/mali_systrace/enable
+12-08 20:48:20.393 E/android.hardware.atrace@1.0-service(  206): Failed to disable tracing on: /sys/kernel/debug/tracing/events/kmem/ion_alloc_buffer_start/enable
+12-08 20:48:21.390 D/NetworkSecurityConfig( 1192): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:21.391 D/NetworkSecurityConfig( 1192): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:22.085 D/BtGatt.DebugUtils(  729): handleDebugAction() action=null
+12-08 20:48:23.015 D/TelephonyDebugService( 1079): TelephonyDebugService()
+12-08 20:48:23.017 D/CarrierConfigLoader( 1079): Build fingerprint changed. old: null new: google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys
+12-08 20:48:24.360 I/GAv4    ( 1382): Google Analytics 18.5.89 is starting up. To enable debug logging on a device run:
+12-08 20:48:24.360 I/GAv4    ( 1382):   adb shell setprop log.tag.GAv4 DEBUG
+12-08 20:48:25.232 I/ChmraDebugLogger( 1192): [46] 
+12-08 20:48:25.624 D/NetworkSecurityConfig( 1413): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:25.625 D/NetworkSecurityConfig( 1413): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:30.198 E/selinux (    0): SELinux: Could not get canonical path for /sys/kernel/debug/tracing/instances/wifi restorecon: No such file or directory.
+12-08 20:48:30.699 D/AndroidRuntime( 1663): >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-08 20:48:30.754 I/AndroidRuntime( 1663): Using default boot image
+12-08 20:48:30.754 I/AndroidRuntime( 1663): Leaving lock profiling enabled
+12-08 20:48:31.944 D/AndroidRuntime( 1663): Calling main entry com.android.commands.input.Input
+12-08 20:48:32.038 D/AndroidRuntime( 1663): Shutting down VM
+12-08 20:48:33.016 V/ActivityManager(  504): Installing ContentProviderInfo{name=com.android.contacts.dumpfile className=com.android.providers.contacts.debug.DumpFileProvider}
+12-08 20:48:33.613 W/AdbDebuggingManager(  504): Read failed with count -1
+12-08 20:48:33.681 W/LastMileLogger(  504): Failed to open free_buffer pseudo-file: /sys/kernel/debug/tracing/instances/wifi/free_buffer: open failed: ENOENT (No such file or directory)
+12-08 20:48:33.735 D/NetworkSecurityConfig( 1791): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:33.735 D/NetworkSecurityConfig( 1791): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:34.872 D/NetworkSecurityConfig( 2056): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:34.872 D/NetworkSecurityConfig( 2056): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:35.028 D/NetworkSecurityConfig( 2099): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:35.040 D/NetworkSecurityConfig( 2099): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:35.198 D/NetworkSecurityConfig( 2111): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:35.199 D/NetworkSecurityConfig( 2111): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:35.966 D/NetworkSecurityConfig( 2329): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:35.966 D/NetworkSecurityConfig( 2329): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:36.013 E/GEL_DELAYED_EVENT_DEBUG( 2099): Failed delayed event dispatch, no dispatchers.
+12-08 20:48:36.164 W/LastMileLogger(  504): Failed to stop event tracing: /sys/kernel/debug/tracing/instances/wifi/tracing_on: open failed: ENOENT (No such file or directory)
+12-08 20:48:36.168 E/GEL_DELAYED_EVENT_DEBUG( 2111): Failed delayed event dispatch, no dispatchers.
+12-08 20:48:41.265 D/NetworkSecurityConfig( 3006): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:41.266 D/NetworkSecurityConfig( 3006): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:41.563 E/ACS.ResponseHandler( 2056): #onFatalError: com.google.android.apps.gsa.shared.speech.b.o: errorCode: 13, engine: 2
+12-08 20:48:41.563 E/ACS.ResponseHandler( 2056): com.google.android.apps.gsa.shared.util.b.e: ACS.ResponseHandler: #onFatalError: com.google.android.apps.gsa.shared.speech.b.o: errorCode: 13, engine: 2
+12-08 20:48:41.934 D/NetworkSecurityConfig( 3061): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:41.940 D/NetworkSecurityConfig( 3061): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:42.436 I/GAv4    ( 3061): Google Analytics 202.3.00 is starting up. To enable debug logging on a device run:
+12-08 20:48:42.436 I/GAv4    ( 3061):   adb shell setprop log.tag.GAv4 DEBUG
+12-08 20:48:42.877 I/FA      ( 2099): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:42.878 I/FA      ( 2099): To enable faster debug mode event logging run:
+12-08 20:48:42.878 I/FA      ( 2099):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.youtube.music
+12-08 20:48:43.082 I/FA      ( 2111): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:43.082 I/FA      ( 2111): To enable faster debug mode event logging run:
+12-08 20:48:43.082 I/FA      ( 2111):   adb shell setprop debug.firebase.analytics.app com.google.android.youtube
+12-08 20:48:44.424 I/PeopleInitIntentOp( 1413): Not initializing debuggability
+12-08 20:48:44.485 I/FA      ( 1817): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:44.485 I/FA      ( 1817): To enable faster debug mode event logging run:
+12-08 20:48:44.485 I/FA      ( 1817):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.messaging
+12-08 20:48:44.761 D/NetworkSecurityConfig( 3373): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:44.761 D/NetworkSecurityConfig( 3373): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:45.708 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:45.839 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:45.933 I/BugleRcsEngine( 3491): [58] xly.c: Checking if using CarrierServices.apk is possible. Enabled: true, isAtLeastM: true, runningInsideBugle: true
+12-08 20:48:46.051 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.051 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.053 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.054 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.061 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.061 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.116 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.116 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.345 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:46.348 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:47.005 I/BugleRcsEngine( 3491): [109] xly.c: Checking if using CarrierServices.apk is possible. Enabled: true, isAtLeastM: true, runningInsideBugle: true
+12-08 20:48:48.392 I/FA      ( 3491): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:48.392 I/FA      ( 3491): To enable faster debug mode event logging run:
+12-08 20:48:48.392 I/FA      ( 3491):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.messaging
+12-08 20:48:49.891 I/FA      ( 3769): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:49.891 I/FA      ( 3769): To enable faster debug mode event logging run:
+12-08 20:48:49.891 I/FA      ( 3769):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.maps
+12-08 20:48:50.452 D/NetworkSecurityConfig( 3926): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:50.452 D/NetworkSecurityConfig( 3926): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:51.132 I/GAv4    ( 4099): Google Analytics 18.5.89 is starting up. To enable debug logging on a device run:
+12-08 20:48:51.132 I/GAv4    ( 4099):   adb shell setprop log.tag.GAv4 DEBUG
+12-08 20:48:51.433 I/BugleRcsEngine( 3491): [126] xly.c: Checking if using CarrierServices.apk is possible. Enabled: true, isAtLeastM: true, runningInsideBugle: true
+12-08 20:48:51.435 D/NetworkSecurityConfig( 4147): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:51.436 D/NetworkSecurityConfig( 4147): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:51.465 D/NetworkSecurityConfig( 4156): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:51.467 D/NetworkSecurityConfig( 4156): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:51.918 I/BugleRcsEngine( 3491): [109] xly.c: Checking if using CarrierServices.apk is possible. Enabled: true, isAtLeastM: true, runningInsideBugle: true
+12-08 20:48:52.017 I/FA      ( 3926): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:52.017 I/FA      ( 3926): To enable faster debug mode event logging run:
+12-08 20:48:52.017 I/FA      ( 3926):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.youtube.music
+12-08 20:48:52.142 I/GAv4    ( 4307): Google Analytics 201.7.02 is starting up. To enable debug logging on a device run:
+12-08 20:48:52.142 I/GAv4    ( 4307):   adb shell setprop log.tag.GAv4 DEBUG
+12-08 20:48:52.272 I/BugleRcsEngine( 3491): [58] xly.c: Checking if using CarrierServices.apk is possible. Enabled: true, isAtLeastM: true, runningInsideBugle: true
+12-08 20:48:52.371 D/AndroidRuntime( 4332): >>>>>> START com.android.internal.os.RuntimeInit uid 0 <<<<<<
+12-08 20:48:52.373 I/AndroidRuntime( 4332): Using default boot image
+12-08 20:48:52.373 I/AndroidRuntime( 4332): Leaving lock profiling enabled
+12-08 20:48:52.744 I/BugleRcsEngine( 3491): [109] xly.c: Checking if using CarrierServices.apk is possible. Enabled: true, isAtLeastM: true, runningInsideBugle: true
+12-08 20:48:52.855 D/AndroidRuntime( 4332): Calling main entry com.android.commands.input.Input
+12-08 20:48:52.925 D/AndroidRuntime( 4332): Shutting down VM
+12-08 20:48:52.963 I/AndroidRuntime( 4332): NOTE: attach of thread 'Binder:4332_2' failed
+12-08 20:48:54.568 D/NetworkSecurityConfig( 4533): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:54.569 D/NetworkSecurityConfig( 4533): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:55.125 E/GEL_DELAYED_EVENT_DEBUG( 4533): Failed delayed event dispatch, no dispatchers.
+12-08 20:48:56.882 D/NetworkSecurityConfig( 4778): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:56.883 D/NetworkSecurityConfig( 4778): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:48:56.891 I/FA      ( 4533): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:48:56.891 I/FA      ( 4533): To enable faster debug mode event logging run:
+12-08 20:48:56.891 I/FA      ( 4533):   adb shell setprop debug.firebase.analytics.app com.google.android.youtube
+12-08 20:48:57.356 I/PeopleInitIntentOp( 1413): Not initializing debuggability
+12-08 20:48:58.609 V/BackupManagerService(  504): [UserID:0] restoreAtInstall pkg=app.lumatv.mx token=1 restoreSet=0
+12-08 20:48:58.679 I/ActivityTaskManager(  504): START u0 {flg=0x10000000 cmp=app.lumatv.mx/.movil.MainActivity} from uid 0
+12-08 20:48:58.690 I/MediaProvider( 1748): Invalidating LocalCallingIdentity cache for package app.lumatv.mx. Reason: package android.intent.action.PACKAGE_ADDED
+12-08 20:48:58.690 I/GsaVoiceInteractionSrv( 1791): O received Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) }
+12-08 20:48:58.694 D/AvrcpMediaPlayerList(  729): Name of package changed: app.lumatv.mx
+12-08 20:48:58.910 I/ActivityManager(  504): Start proc 4899:app.lumatv.mx/u0a167 for pre-top-activity {app.lumatv.mx/app.lumatv.mx.movil.MainActivity}
+12-08 20:48:58.935 W/GCM     ( 1192): Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-08 20:48:58.939 I/app.lumatv.mx( 4899): Late-enabling -Xcheck:jni
+12-08 20:48:58.949 I/app.lumatv.mx( 4899): Unquickening 12 vdex files!
+12-08 20:48:58.949 W/app.lumatv.mx( 4899): Unexpected CPU variant for X86 using defaults: x86_64
+12-08 20:48:58.951 W/GCM     ( 1192): Unexpected forwarded intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 cmp=com.google.android.gms/.chimera.PersistentIntentOperationService (has extras) }
+12-08 20:48:58.969 I/ndk_translation( 4899): Initialized NDK translation (aarch64), version 0.2.2
+12-08 20:48:59.221 I/ChromeSync( 1413): [Sync,SyncIntentOperation] Handling the intent: Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 cmp=com.google.android.gms/.chimera.GmsIntentOperationService (has extras) }.
+12-08 20:48:59.222 I/FontsPackageChangeOp( 1413): Package app.lumatv.mx has no metadata
+12-08 20:48:59.242 I/ChromeSync( 1413): [Persistence,AffiliationManager] One of affiliation or grouping data for android://63LG7IffeZubo2zMjKGe5ToRhiW1vfuOB9RdpQflmfGBWNUL1asssIO1aueakVav5KsvUQHphD7dU9pQlA8--A==@app.lumatv.mx/ was not found. Marking affiliation data as stale...
+12-08 20:48:59.318 I/TetheringManager( 4899): registerTetheringEventCallback:app.lumatv.mx
+12-08 20:48:59.320 D/ConnectivityService(  504): requestNetwork for uid/pid:10167/4899 NetworkRequest [ TRACK_DEFAULT id=37, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ]
+12-08 20:48:59.320 D/WifiNetworkFactory(  504): got request NetworkRequest [ TRACK_DEFAULT id=37, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] with score 60 and providerId 3
+12-08 20:48:59.321 D/UntrustedWifiNetworkFactory(  504): got request NetworkRequest [ TRACK_DEFAULT id=37, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] with score 60 and providerId 3
+12-08 20:48:59.321 D/PhoneSwitcherNetworkRequstListener( 1079): got request NetworkRequest [ TRACK_DEFAULT id=37, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] with score 60 and providerId 3
+12-08 20:49:00.387 V/SDL     ( 4899): Device: generic_x86_64_arm64
+12-08 20:49:00.387 V/SDL     ( 4899): Model: sdk_gphone_x86_64
+12-08 20:49:00.387 V/SDL     ( 4899): onCreate()
+12-08 20:49:00.418 I/FA      ( 4927): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:49:00.418 I/FA      ( 4927): To enable faster debug mode event logging run:
+12-08 20:49:00.418 I/FA      ( 4927):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.maps
+12-08 20:49:00.433 I/FA      ( 4850): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:49:00.433 I/FA      ( 4850): To enable faster debug mode event logging run:
+12-08 20:49:00.433 I/FA      ( 4850):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.messaging
+12-08 20:49:00.487 V/SDL     ( 4899): nativeSetupJNI()
+12-08 20:49:00.489 V/SDL     ( 4899): AUDIO nativeSetupJNI()
+12-08 20:49:00.490 V/SDL     ( 4899): CONTROLLER nativeSetupJNI()
+12-08 20:49:00.505 I/Luma    ( 4899): refresh 60.000004 Hz (of 1 modes)
+12-08 20:49:00.508 V/SDL     ( 4899): onStart()
+12-08 20:49:00.509 V/SDL     ( 4899): onResume()
+12-08 20:49:00.517 W/app.lumatv.mx( 4899): Attempt to remove non-JNI local reference, dumping thread
+12-08 20:49:00.541 V/SDL     ( 4899): surfaceCreated()
+12-08 20:49:00.542 V/SDL     ( 4899): surfaceChanged()
+12-08 20:49:00.542 V/SDL     ( 4899): Window size: 1080x2400
+12-08 20:49:00.542 V/SDL     ( 4899): Device size: 1080x2400
+12-08 20:49:00.614 V/SDL     ( 4899): Running main function SDL_main from library /data/app/~~pdlDQvPYeIrh44ROYH088Q==/app.lumatv.mx-gt_f0Wt2xzNxAgZTu70AOA==/lib/arm64/libmain.so
+12-08 20:49:00.615 V/SDL     ( 4899): nativeRunMain()
+12-08 20:49:00.648 E/ndk_translation( 4899): Unknown fcntl command: 1031
+12-08 20:49:00.657 I/Luma    ( 4899): [ctx] net wifi, online
+12-08 20:49:00.773 I/Luma    ( 4899): [ctx] tv maxRes=? hdr=? dv=? dts=untested truehd=? av1=? | dv lessons: 8.1 in HLS ?, 5 in HLS ?, HEVC in HLS ? | dtsMode=auto dv7Convert=true
+12-08 20:49:00.774 I/Luma    ( 4899): [ctx] sink the TV's own configs: ?
+12-08 20:49:00.774 I/Luma    ( 4899): [ctx] picture the TV's own configs: ? · no film yet
+12-08 20:49:00.774 I/Luma    ( 4899): [start] 3929 MB of RAM, drawing size full
+12-08 20:49:00.780 V/SDL     ( 4899): setOrientation() requestedOrientation=13 width=1080 height=2400 resizable=true hint=LandscapeLeft LandscapeRight Portrait PortraitUpsideDown
+12-08 20:49:00.968 W/system_server(  504): Failed to determine oat file name for dex location /data/app/~~pdlDQvPYeIrh44ROYH088Q==/app.lumatv.mx-gt_f0Wt2xzNxAgZTu70AOA==/base.apk: Dalvik cache directory does not exist
+12-08 20:49:00.983 I/SDL/APP ( 4899): pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (1)
+12-08 20:49:00.985 I/Luma    ( 4899): INFO: pixel format wanted SDL_PIXELFORMAT_RGBA8888 (1), got SDL_PIXELFORMAT_RGBA8888 (1)
+12-08 20:49:00.986 D/ArtManagerInternalImpl(  504): /data/misc/iorapd/app.lumatv.mx/1003000/app.lumatv.mx.movil.MainActivity/compiled_traces/compiled_trace.pb doesn't exist
+12-08 20:49:00.987 V/SDL     ( 4899): onWindowFocusChanged(): true
+12-08 20:49:01.009 I/ActivityTaskManager(  504): Displayed app.lumatv.mx/.movil.MainActivity: +2s290ms
+12-08 20:49:01.010 I/Luma    ( 4899): [pace] panel 60 Hz, the app at 60
+12-08 20:49:01.011 V/SDL     ( 4899): nativeFocusChanged()
+12-08 20:49:01.014 I/Luma    ( 4899): [pace] display 60 Hz: steps 16.7 / 33.3 / 50.0 ms
+12-08 20:49:01.014 I/Luma    ( 4899): [start] Android 11 (API 30) Google sdk_gphone_x86_64 window 1080x2400 drawable 1080x2400
+12-08 20:49:01.017 I/Luma    ( 4899): [phone] layout 720x1600 for 1080x2400, bars 42 / 84
+12-08 20:49:01.128 I/Luma    ( 4899): [gfx] Google (Google Inc.) | Android Emulator OpenGL ES Translator (Google SwiftShader) | OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)
+12-08 20:49:01.135 I/Luma    ( 4899): [net] tls: no OpenSSL 1.0 loaded (nothing to lock)
+12-08 20:49:01.144 I/Luma    ( 4899): [net] libcurl 8.11.1 (mbedTLS/3.6.2): one cache of TLS sessions and DNS for every thread
+12-08 20:49:01.220 I/Luma    ( 4899): [cache] 5540 MB free: the cache kept under 400 MB
+12-08 20:49:01.245 I/Luma    ( 4899): [text] 258 flag pictures
+12-08 20:49:01.372 I/Luma    ( 4899): [prev] the library can make previews
+12-08 20:49:01.400 I/Luma    ( 4899): [loop] start, signed in: 0, Trakt: 0
+12-08 20:49:01.405 I/Luma    ( 4899): [ev] type=512 sc=0 sym=0 win=10
+12-08 20:49:01.405 I/Luma    ( 4899): [ev] type=512 sc=0 sym=0 win=12
+12-08 20:49:01.419 I/Luma    ( 4899): [ctx] usb none
+12-08 20:49:01.419 I/Luma    ( 4899): [ctx] storage no torrent window yet · RAM ?, CPUs ? · moved 0 time(s)
+12-08 20:49:01.433 I/Luma    ( 4899): [dl] no engine (dlopen failed: library "libsbdl.dylib" not found): the plain downloader
+12-08 20:49:01.619 E/ndk_translation( 4899): Undefined instruction 0x5ea1b801 at 0x0000784be2e00754
+12-08 20:49:01.663 F/libc    ( 4899): Fatal signal 4 (SIGILL), code -6 (SI_TKILL from pid -488634540, uid 30795) in tid 5025 (SDLThread), pid 4899 (SDLActivity)
+12-08 20:49:01.802 I/crash_dump64( 5049): obtaining output fd from tombstoned, type: kDebuggerdTombstone
+12-08 20:49:01.811 I/tombstoned(  278): received crash request for pid 5025
+12-08 20:49:01.811 I/crash_dump64( 5049): performing dump of process 4899 (target tid = 5025)
+12-08 20:49:01.822 F/DEBUG   ( 5049): *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-08 20:49:01.822 F/DEBUG   ( 5049): Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-08 20:49:01.822 F/DEBUG   ( 5049): Revision: '0'
+12-08 20:49:01.822 F/DEBUG   ( 5049): ABI: 'x86_64'
+12-08 20:49:01.822 F/DEBUG   ( 5049): Timestamp: 2026-12-08 20:49:01+0000
+12-08 20:49:01.822 F/DEBUG   ( 5049): pid: 4899, tid: 5025, name: SDLThread  >>> app.lumatv.mx <<<
+12-08 20:49:01.822 F/DEBUG   ( 5049): uid: 10167
+12-08 20:49:01.822 F/DEBUG   ( 5049): signal 4 (SIGILL), code -6 (SI_TKILL from pid -488634540, uid 30795), fault addr --------
+12-08 20:49:01.822 F/DEBUG   ( 5049):     rax 0000000000000000  rbx 0000000000000000  rcx 0000000000000000  rdx 0000000000000000
+12-08 20:49:01.822 F/DEBUG   ( 5049):     r8  0000000000000000  r9  0000000000000000  r10 0000000000000000  r11 0000000000000000
+12-08 20:49:01.822 F/DEBUG   ( 5049):     r12 0000000000000000  r13 0000000000000000  r14 0000000000000000  r15 0000000000000000
+12-08 20:49:01.822 F/DEBUG   ( 5049):     rdi 0000000000000000  rsi 0000000000000000
+12-08 20:49:01.822 F/DEBUG   ( 5049):     rbp 0000000000000000  rsp 0000000000000000  rip 0000000000000000
+12-08 20:49:01.822 F/DEBUG   ( 5049): backtrace:
+12-08 20:49:01.822 F/DEBUG   ( 5049):       #00 pc 0000000000000000  <unknown>
+12-08 20:49:02.376 D/NetworkSecurityConfig( 5066): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:02.376 D/NetworkSecurityConfig( 5066): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:02.388 E/ndk_translation( 4899): Undefined instruction 0x5ea1b801 at 0x0000784be2e00754
+12-08 20:49:02.544 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:02.544 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:02.680 E/GEL_DELAYED_EVENT_DEBUG( 5066): Failed delayed event dispatch, no dispatchers.
+12-08 20:49:02.805 I/AppsFilter(  504): interaction: PackageSetting{f846fa0 app.lumatv.mx/10167} -> PackageSetting{b267759 com.google.android.setupwizard/10114} BLOCKED
+12-08 20:49:02.805 I/AppsFilter(  504): interaction: PackageSetting{f846fa0 app.lumatv.mx/10167} -> PackageSetting{f941f1e com.google.android.videos/10142} BLOCKED
+12-08 20:49:02.805 I/AppsFilter(  504): interaction: PackageSetting{f846fa0 app.lumatv.mx/10167} -> PackageSetting{733d9e2 com.google.android.projection.gearhead/10116} BLOCKED
+12-08 20:49:03.079 E/tombstoned(  278): Tombstone written to: /data/tombstones/tombstone_00
+12-08 20:49:03.081 I/BootReceiver(  504): Copying /data/tombstones/tombstone_00 to DropBox (SYSTEM_TOMBSTONE)
+12-08 20:49:03.081 I/DropBoxManagerService(  504): add tag=SYSTEM_TOMBSTONE isTagEnabled=true flags=0x2
+12-08 20:49:03.110 W/ActivityTaskManager(  504):   Force finishing activity app.lumatv.mx/.movil.MainActivity
+12-08 20:49:03.154 W/InputDispatcher(  504): channel '7e0d94a app.lumatv.mx/app.lumatv.mx.movil.MainActivity (server)' ~ Consumer closed input channel or an error occurred.  events=0x9
+12-08 20:49:03.154 E/InputDispatcher(  504): channel '7e0d94a app.lumatv.mx/app.lumatv.mx.movil.MainActivity (server)' ~ Channel is unrecoverably broken and will be disposed!
+12-08 20:49:03.162 D/ConnectivityService(  504): ConnectivityService NetworkRequestInfo binderDied(NetworkRequest [ TRACK_DEFAULT id=37, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ], android.os.BinderProxy@33e159e)
+12-08 20:49:03.162 D/ConnectivityService(  504): releasing NetworkRequest [ TRACK_DEFAULT id=37, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED Uid: 10167 AdministratorUids: [] RequestorUid: 10167 RequestorPackageName: app.lumatv.mx] ] (release request)
+12-08 20:49:03.325 I/WindowManager(  504): WIN DEATH: Window{7e0d94a u0 app.lumatv.mx/app.lumatv.mx.movil.MainActivity}
+12-08 20:49:03.325 W/InputDispatcher(  504): Attempted to unregister already unregistered input channel '7e0d94a app.lumatv.mx/app.lumatv.mx.movil.MainActivity (server)'
+12-08 20:49:03.330 E/Layer   (  344): [Bounds for - app.lumatv.mx/app.lumatv.mx.movil.MainActivity#0] No local sync point found
+12-08 20:49:03.345 I/ActivityManager(  504): Process app.lumatv.mx (pid 4899) has died: prcp TOP 
+12-08 20:49:03.611 W/ActivityTaskManager(  504): Activity top resumed state loss timeout for ActivityRecord{d85d8ac u0 app.lumatv.mx/.movil.MainActivity t-1 f}}
+12-08 20:49:04.336 W/BroadcastQueue(  504): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.packageinstaller/com.android.packageinstaller.PackageInstalledReceiver
+12-08 20:49:04.336 W/BroadcastQueue(  504): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.gms/.games.chimera.GamesSystemBroadcastReceiverProxy
+12-08 20:49:04.336 W/BroadcastQueue(  504): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.gms/.gass.chimera.PackageChangeBroadcastReceiver
+12-08 20:49:04.337 W/BroadcastQueue(  504): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.gms/.chimera.GmsIntentOperationService$PersistentTrustedReceiver
+12-08 20:49:04.337 W/BroadcastQueue(  504): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.googlequicksearchbox/com.google.android.apps.gsa.googlequicksearchbox.GelStubAppWatcher
+12-08 20:49:04.337 W/BroadcastQueue(  504): Background execution not allowed: receiving Intent { act=android.intent.action.PACKAGE_ADDED dat=package:app.lumatv.mx flg=0x4000010 (has extras) } to com.google.android.ims/.receivers.RcsAutoStartReceiver
+12-08 20:49:04.925 I/FA      ( 5066): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:49:04.925 I/FA      ( 5066): To enable faster debug mode event logging run:
+12-08 20:49:04.925 I/FA      ( 5066):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.youtube.music
+12-08 20:49:04.954 I/ChmraDebugLogger( 1192): [53] +vision.ocr:-1
+12-08 20:49:06.122 D/NetworkSecurityConfig( 5358): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:06.122 D/NetworkSecurityConfig( 5358): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:06.210 I/GAv4    ( 5358): Google Analytics 202.3.00 is starting up. To enable debug logging on a device run:
+12-08 20:49:06.210 I/GAv4    ( 5358):   adb shell setprop log.tag.GAv4 DEBUG
+12-08 20:49:09.053 I/PTCommittedOperation( 1192): Receive new configuration for com.google.android.gms.chimera_debug
+12-08 20:49:17.398 I/dex2oat32( 5617): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --classpath-dir=/apex/com.android.os.statsd/javalib --class-loader-context=PCL[];PCL[/system/framework/com.android.location.provider.jar:/system/framework/services.jar:/system/framework/ethernet-service.jar:/apex/com.android.permission/javalib/service-permission.jar:/apex/com.android.wifi/javalib/service-wifi.jar:/apex/com.android.ipsec/javalib/android.net.ipsec.ike.jar] --generate-mini-debug-info --compact-dex-level=none --compilation-reason=boot
+12-08 20:49:17.468 I/PackageDexOptimizer(  504): Running dexopt (dexoptNeeded=1) on: /data/app/~~pdlDQvPYeIrh44ROYH088Q==/app.lumatv.mx-gt_f0Wt2xzNxAgZTu70AOA==/base.apk pkg=app.lumatv.mx isa=x86_64 dexoptFlags=boot_complete,debuggable,public,enable_hidden_api_checks targetFilter=verify oatDir=null classLoaderContext=PCL[]{}
+12-08 20:49:17.468 V/installd(  432): DexInv: --- BEGIN '/data/app/~~pdlDQvPYeIrh44ROYH088Q==/app.lumatv.mx-gt_f0Wt2xzNxAgZTu70AOA==/base.apk' ---
+12-08 20:49:17.478 I/dex2oat32( 5628): /apex/com.android.art/bin/dex2oat32 --input-vdex-fd=-1 --output-vdex-fd=9 --updatable-bcp-packages-file=/system/etc/updatable-bcp-packages.txt --resolve-startup-const-strings=true --max-image-block-size=524288 --compiler-filter=verify --debuggable --classpath-dir=/data/app/~~pdlDQvPYeIrh44ROYH088Q==/app.lumatv.mx-gt_f0Wt2xzNxAgZTu70AOA== --class-loader-context=PCL[]{} --generate-mini-debug-info --compact-dex-level=none --compilation-reason=boot
+12-08 20:49:17.664 V/installd(  432): DexInv: --- END '/data/app/~~pdlDQvPYeIrh44ROYH088Q==/app.lumatv.mx-gt_f0Wt2xzNxAgZTu70AOA==/base.apk' (success) ---
+12-08 20:49:17.713 I/BackgroundDexOptService(  504): Pinning optimized code {android, app.lumatv.mx}
+12-08 20:49:17.713 D/IorapForwardingService(  504): onPackagesUpdated: app.lumatv.mx
+12-08 20:49:22.421 I/AppsFilter(  504): interaction: PackageSetting{f846fa0 app.lumatv.mx/10167} -> PackageSetting{4643308 com.google.android.gm/10136} BLOCKED
+12-08 20:49:41.880 D/NetworkSecurityConfig( 5698): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:41.880 D/NetworkSecurityConfig( 5698): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:41.930 E/GEL_DELAYED_EVENT_DEBUG( 5698): Failed delayed event dispatch, no dispatchers.
+12-08 20:49:42.194 I/FA      ( 5698): To enable debug logging run: adb shell setprop log.tag.FA VERBOSE
+12-08 20:49:42.194 I/FA      ( 5698): To enable faster debug mode event logging run:
+12-08 20:49:42.194 I/FA      ( 5698):   adb shell setprop debug.firebase.analytics.app com.google.android.apps.youtube.music
+12-08 20:49:45.027 I/ChmraDebugLogger( 1413): [79] COMMIT_TIMEOUT
+12-08 20:49:45.031 I/ChmraDebugLogger( 1413): [52] null
+12-08 20:49:51.824 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:51.825 D/NetworkSecurityConfig( 2010): Using Network Security Config from resource network_security_config debugBuild: false
+12-08 20:49:52.479 I/AppsFilter(  504): interaction: PackageSetting{f846fa0 app.lumatv.mx/10167} -> PackageSetting{d3fe92a com.google.android.googlequicksearchbox/10123} BLOCKED

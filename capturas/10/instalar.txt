@@ -1,0 +1,13 @@
+Serving...
+All files should be loaded. Notifying the device.
+Performing Incremental Install
+Success
+Install command complete in 1156 ms
+Starting: Intent { cmp=app.lumatv.mx/.movil.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: app.lumatv.mx/.movil.MainActivity
+TotalTime: 2290
+WaitTime: 2296
+Complete
+pid: 
