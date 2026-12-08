@@ -309,6 +309,8 @@ public final class VideoPlane {
     }
     /* the picture's place: part (sx, sy, sw, sh) of the decoded frame shown in the rectangle (x, y, w, h), all as
        fractions (of the frame, of the screen); the whole frame in a rectangle is (0, 0, 1, 1, ...) */
+    /* the pages' rect changed (a phone's 16:9 fit): the picture placed again */
+    public static void relayout() { run(VideoPlane::applyPlace); }
     public static void place(float sx, float sy, float sw, float sh, float x, float y, float w, float h) {
         final float[] p = { sx, sy, sw, sh, x, y, w, h }; run(() -> { place = p; applyPlace(); });
     }
@@ -316,7 +318,10 @@ public final class VideoPlane {
         ViewGroup root = MainActivity.layout(); if (box == null || view == null || root == null) return;
         int W = root.getWidth(), H = root.getHeight(); if (W <= 0 || H <= 0) return;
         float[] p = place;
-        int bx = Math.round(p[4] * W), by = Math.round(p[5] * H), bw = Math.max(1, Math.round(p[6] * W)), bh = Math.max(1, Math.round(p[7] * H));
+        /* the pages' own rect: on a phone they sit at 16:9 in the middle of a wider screen (MainActivity.phoneFit) */
+        int ox = 0, oy = 0; android.view.View sv = MainActivity.surface();
+        if (sv != null && sv.getWidth() > 0 && sv.getHeight() > 0 && (sv.getWidth() != W || sv.getHeight() != H)) { ox = sv.getLeft(); oy = sv.getTop(); W = sv.getWidth(); H = sv.getHeight(); }
+        int bx = ox + Math.round(p[4] * W), by = oy + Math.round(p[5] * H), bw = Math.max(1, Math.round(p[6] * W)), bh = Math.max(1, Math.round(p[7] * H));
         /* the whole frame fitted inside the box (its shape kept); a crop: the frame scaled so its part fills the box */
         int fw, fh, fx, fy;
         if (p[2] >= 0.999f && p[3] >= 0.999f && p[0] <= 0.001f && p[1] <= 0.001f) {

@@ -162,6 +162,46 @@ static int script_key(const char *name) {
   static const struct { const char *n; int k; } M[] = { { "left", K_LEFT }, { "right", K_RIGHT }, { "up", K_UP }, { "down", K_DOWN }, { "ok", K_OK }, { "back", K_BACK }, { "red", K_RED }, { "green", K_GREEN }, { "yellow", K_YELLOW }, { "blue", K_BLUE }, { "play", K_PLAYPAUSE }, { "chup", K_CH_UP }, { "chdown", K_CH_DOWN } };
   for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) if (!strcmp(M[i].n, name)) return M[i].k; return 0;
 }
+/* ---- a phone's touchscreen (Luma on a phone) ----
+   The pages are made for a remote: a focus moved by the arrows. A finger is turned into that:
+   - a tap: the pointer's click where it lands (the card focused and opened)
+   - a finger held still: OK held there (past the app's own hold time: the card's menu)
+   - a drag: arrows, one per step the finger travels (up = Down, left = Right: the page follows the finger),
+     locked to the way it first went; a quick flick adds a few more
+   SDL's mouse copies of the touches are left out (main loop): the finger is handled here alone. A real mouse is untouched. */
+#define TCH_SLOP 34.0f      /* layout units a finger may wander and still be a tap */
+#define TCH_STEP_X 170.0f   /* layout units of travel per arrow, across (about a poster) */
+#define TCH_STEP_Y 150.0f   /* and up or down (about a row's step) */
+#define TCH_HOLD_MS 400     /* held still this long: OK pressed under it (the menu then comes after the app's own hold, ~1 s in all) */
+static struct { int on, drag, held, axis; SDL_FingerID id; float x0, y0, x, y, ax, ay, vx, vy; Uint32 t0, tm; } TCH;
+static void tch_arrow(int k) { app_key(k, 1, 0); app_key(k, 0, 0); }
+static void tch_steps(void) { /* the arrows owed for the travel since the last step */
+  if (TCH.axis == 1) { while (TCH.ax - TCH.x >= TCH_STEP_X) { TCH.ax -= TCH_STEP_X; tch_arrow(K_RIGHT); } while (TCH.x - TCH.ax >= TCH_STEP_X) { TCH.ax += TCH_STEP_X; tch_arrow(K_LEFT); } }
+  else if (!player_open()) { while (TCH.ay - TCH.y >= TCH_STEP_Y) { TCH.ay -= TCH_STEP_Y; tch_arrow(K_DOWN); } while (TCH.y - TCH.ay >= TCH_STEP_Y) { TCH.ay += TCH_STEP_Y; tch_arrow(K_UP); } } /* (playing: up and down are not a scroll) */
+}
+static void touch_event(const SDL_Event *e) {
+  float x = e->tfinger.x * SB_W, y = e->tfinger.y * SB_H; Uint32 now = SDL_GetTicks();
+  if (e->type == SDL_FINGERDOWN) { if (TCH.on) return; /* a second finger: the first one leads */
+    memset(&TCH, 0, sizeof TCH); TCH.on = 1; TCH.id = e->tfinger.fingerId; TCH.x0 = TCH.x = TCH.ax = x; TCH.y0 = TCH.y = TCH.ay = y; TCH.t0 = TCH.tm = now; return; }
+  if (!TCH.on || e->tfinger.fingerId != TCH.id) return;
+  if (e->type == SDL_FINGERMOTION) {
+    float dtm = (now - TCH.tm) / 1000.0f; if (dtm > 0.001f) { TCH.vx = TCH.vx * 0.4f + (x - TCH.x) / dtm * 0.6f; TCH.vy = TCH.vy * 0.4f + (y - TCH.y) / dtm * 0.6f; } TCH.tm = now; /* (smoothed speed, for the flick) */
+    TCH.x = x; TCH.y = y;
+    if (TCH.held) return; /* (held: OK is down on the card; the remote has no way to take that back, so the finger's moves wait for the lift) */
+    if (!TCH.drag && (fabsf(x - TCH.x0) > TCH_SLOP || fabsf(y - TCH.y0) > TCH_SLOP)) { TCH.drag = 1; TCH.axis = fabsf(x - TCH.x0) >= fabsf(y - TCH.y0) ? 1 : 2; TCH.ax = TCH.x0; TCH.ay = TCH.y0; }
+    if (TCH.drag) tch_steps();
+    return; }
+  if (e->type == SDL_FINGERUP) {
+    if (TCH.held) app_pointer_button(0, TCH.x0, TCH.y0); /* (released before the menu came: OK let go, as a tap) */
+    else if (TCH.drag) { float v = TCH.axis == 1 ? TCH.vx : TCH.vy; if (now - TCH.tm > 80) v = 0; /* (stopped before lifting: no flick) */
+      int extra = fabsf(v) > 5200 ? 4 : fabsf(v) > 3400 ? 2 : fabsf(v) > 2200 ? 1 : 0;
+      for (int i = 0; i < extra; i++) { if (TCH.axis == 1) tch_arrow(v < 0 ? K_RIGHT : K_LEFT); else if (!player_open()) tch_arrow(v < 0 ? K_DOWN : K_UP); } }
+    else { app_pointer_button(1, TCH.x0, TCH.y0); app_pointer_button(0, TCH.x0, TCH.y0); } /* a tap */
+    TCH.on = 0; }
+}
+static void touch_tick(void) { /* once a frame: a finger held still becomes OK held */
+  if (TCH.on && !TCH.drag && !TCH.held && SDL_GetTicks() - TCH.t0 >= TCH_HOLD_MS) { TCH.held = 1; app_pointer_button(1, TCH.x0, TCH.y0); }
+}
 __attribute__((noinline)) static void crash_deep(int n) { volatile int *z = (volatile int *)(uintptr_t)0x8; if (n > 0) { crash_deep(n - 1); __asm__ volatile(""); } else *z = 1; } /* development: a crash a few calls deep (SB_CRASH_AT) */
 static void run_script(const char *script, int frame) {
   if (!script) return;
@@ -446,6 +486,8 @@ int main(int argc, char **argv) {
           else if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) d = 1 + (int)(sc - SDL_SCANCODE_KP_1); else if (sc == SDL_SCANCODE_KP_0) d = 0;
           if (d >= 0) { char t[2] = { (char)('0' + d), 0 }; app_text(t); } } }
       else if (e.type == SDL_TEXTINPUT) app_text(e.text.text);
+      else if (e.type == SDL_FINGERDOWN || e.type == SDL_FINGERMOTION || e.type == SDL_FINGERUP) { if (!script) touch_event(&e); } /* a phone's touchscreen */
+      else if ((e.type == SDL_MOUSEMOTION && e.motion.which == SDL_TOUCH_MOUSEID) || ((e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) && e.button.which == SDL_TOUCH_MOUSEID)) {} /* SDL's mouse copy of a touch: the finger above has it */
       else if (script && (e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP || e.type == SDL_MOUSEWHEEL)) {} /* a scripted run: the real mouse stays out */
       else if (e.type == SDL_MOUSEMOTION) { if (e.motion.x || e.motion.y) app_pointer_move(e.motion.x * SB_W / w, e.motion.y * SB_H / h); }
       else if (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) { if (e.button.button == SDL_BUTTON_LEFT) app_pointer_button(e.type == SDL_MOUSEBUTTONDOWN, e.button.x * SB_W / w, e.button.y * SB_H / h); }
@@ -456,6 +498,7 @@ int main(int argc, char **argv) {
 #endif
         SDL_GL_GetDrawableSize(win, &dw, &dh); gfx_resize(dw, dh); }
     }
+    touch_tick();
     Uint32 now = SDL_GetTicks(); float dt = (now - last) / 1000.0f, dtReal = dt; last = now; /* (dtReal: behind another app, the time as it went: #69) */
     { float pp = (float)pace_period() / 1000.0f; if (pp <= 0) pp = 1 / 60.0f; /* motion on the 60 Hz clock: an on-time frame is one period (no millisecond jitter); a slow one moves it 3 periods at most (no jump) */
       if (dt > pp * 0.5f && dt < pp * 1.5f) dt = pp; else if (dt > pp * 3) dt = pp * 3; }

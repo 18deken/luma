@@ -170,7 +170,7 @@ static const uint32_t ACCENTS[18][4] = {
   { 0x3b82f6, 0x93b4ff, 0xc4d6ff, 0x1d4ed8 },
   { 0x6366f1, 0xa5b4fc, 0xc7d2fe, 0x4338ca },
   { 0x9aa3b5, 0xd3d8e2, 0xeef0f4, 0x525a6c } }; /* (round the wheel, then graphite: a cool glassy grey; purple, the first, is the dynamic modes' default) */
-#define ACC_DEFAULT ACCENTS[0]
+#define ACC_DEFAULT ACCENTS[7] /* Luma: amber, the default everywhere (the dynamic modes start from it too) */
 const uint32_t *settings_accent_rgb(int i) { return ACCENTS[i < 0 ? 0 : i > 17 ? 17 : i]; }
 static const uint32_t TINT_GREY[4] = { 0x9aa6bd, 0xc1c9d8, 0xe1e5ee, 0x5d6880 };
 static uint32_t accFrom[5], accTo[5]; static Timer1 accFade; static int accSet; static float accDur = 0.75f;
@@ -193,7 +193,7 @@ static void accent_tick(float dt) {
   ACC = col_mix(accFrom[0], accTo[0], k); ACC2 = col_mix(accFrom[1], accTo[1], k); ACC3 = col_mix(accFrom[2], accTo[2], k); ACC_D = col_mix(accFrom[3], accTo[3], k); ACC_FG = col_mix(accFrom[4], accTo[4], k);
 }
 uint32_t acc_a(float a) { return col_alpha(ACC, a); }
-static const char *accent_mode(void) { const char *a = store_get("accent", "logo"); if (!strcmp(a, "duo")) a = "adaptive"; return a; }
+static const char *accent_mode(void) { const char *a = store_get("accent", "amber"); if (!strcmp(a, "duo")) a = "adaptive"; return a; }
 int accent_dynamic(void) { const char *a = accent_mode(); return !strcmp(a, "adaptive") || !strcmp(a, "logo"); }
 static const uint32_t *fixed_accent(void) { const char *a = accent_mode(); for (int i = 0; i < 18; i++) if (!strcmp(a, ACCENT_KEYS[i])) return ACCENTS[i]; return ACCENTS[0]; }
 /* a swatch made usable as an accent: its own hue and character, lightness/saturation brought into range */

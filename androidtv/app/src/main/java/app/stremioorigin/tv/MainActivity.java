@@ -102,7 +102,10 @@ public class MainActivity extends SDLActivity {
         { int lines = drawLines(); if (mSurface != null) { mSurface.getHolder().setFixedSize(lines * 16 / 9, lines);
             /* (SDL adds its view sized to its content: with a fixed buffer smaller than the screen the view itself shrank to it,
                in the top-left corner. Filling the screen, the compositor scales the buffer to the whole view) */
-            mSurface.setLayoutParams(new android.widget.RelativeLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)); } log("[start] drawing surface " + (lines * 16 / 9) + "x" + lines + " (Java)"); }
+            mSurface.setLayoutParams(new android.widget.RelativeLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+            /* a phone (a touchscreen, no TV): its screen is wider than 16:9 (20:9 and so on); the pages, drawn at 16:9, are
+               kept at their shape in the middle with black at the sides instead of stretched (the touches follow the view) */
+            if (isPhone()) { mLayout.setBackgroundColor(android.graphics.Color.BLACK); mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> phoneFit()); } } log("[start] drawing surface " + (lines * 16 / 9) + "x" + lines + " (Java)"); }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         /* a video app, never a game: the TV keeps its picture mode (a window asking for minimal post-processing makes Android
            send the TV ALLM / Game Content Type over HDMI, and the TV switches to Game mode; asked off here, and the manifest
@@ -677,6 +680,22 @@ public class MainActivity extends SDLActivity {
         log("[start] " + cores + " cores, " + (mem >> 20) + " MB, screen mode " + panel + " lines: drawing at 1080" + (panel >= 2160 && strong && k.isEmpty() ? " (the GPU measured at 4K this start, for the next)" : ""));
         return 1080;
     }
+    /* a phone or tablet: a touchscreen and no TV (leanback) */
+    boolean isPhone() {
+        android.content.pm.PackageManager pm = getPackageManager();
+        return pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) && !pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK);
+    }
+    /* the surface at 16:9, as large as the screen allows, centred */
+    private int fitW, fitH;
+    private void phoneFit() {
+        if (mSurface == null || mLayout == null) return;
+        int W = mLayout.getWidth(), H = mLayout.getHeight(); if (W <= 0 || H <= 0) return;
+        int w = W, h = W * 9 / 16; if (h > H) { h = H; w = H * 16 / 9; }
+        if (w == fitW && h == fitH) return; fitW = w; fitH = h;
+        android.widget.RelativeLayout.LayoutParams lp = new android.widget.RelativeLayout.LayoutParams(w, h);
+        lp.addRule(android.widget.RelativeLayout.CENTER_IN_PARENT);
+        mSurface.post(() -> { mSurface.setLayoutParams(lp); mSurface.post(VideoPlane::relayout); });
+    }
     /* the drawing surface's size, fixed (the TV scales it to the screen): 1080 or 720 lines (src: plat_window_size) */
     public static void surfaceSize(int lines) {
         final MainActivity a = self; if (a == null) return;
@@ -689,6 +708,7 @@ public class MainActivity extends SDLActivity {
         a.runOnUiThread(() -> { if (on) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
     }
     static android.view.ViewGroup layout() { return mLayout; }
+    static android.view.View surface() { return mSurface; }
 
     /* ---- files ---- */
     /* the app reads its fonts, dictionaries and icons as files: copied out of the APK once per version */
