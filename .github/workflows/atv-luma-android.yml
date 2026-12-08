@@ -24,7 +24,7 @@ jobs:
       APPID: com.atvluma.androidtv
       API: "21"
       ANDROID_NDK_HOST_TAG: linux-x86_64
-      ORIGIN_BUILD: ${{ runner.temp }}/origin-build
+      ORIGIN_BUILD: ${{ github.workspace }}/.build/origin-build
     steps:
       - name: Check out source
         uses: actions/checkout@v4
