@@ -11,16 +11,22 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <time.h>
+#include <zlib.h>
+#include "core/i18n.h"
 
 #define MAXSRC 12
 #define MAXCHT 40000              /* channels kept over every source (a big Xtream account has 20 000 and more) */
 #define EVERY (6 * 3600.0)        /* fetched again after this long */
 #define STORE_KEY "iptvSources"   /* on this device only (the root's tree, never a profile's) */
 
-typedef struct { char id[12], kind[8], name[64], url[1024], user[128], pass[128]; int on, n, err, busy; } Src;
+typedef struct { char id[12], kind[8], name[64], url[1024], user[128], pass[128], epg[1024]; int on, n, err, busy, guide; } Src; /* epg: a guide address of its own (else the list's own, or Xtream's); guide: programmes found */
 /* err: 0 fine, 1 no answer (network), 2 the server said no (HTTP), 3 no channels in it, 4 the account was refused */
-typedef struct { char title[96]; LiveCh *ch; char **url; int n, cap; } Grp;
-typedef struct { Grp *g; int ng, cap, total; } Set;
+typedef struct { char title[96]; LiveCh *ch; char **url, **ekey; int n, cap; } Grp; /* ekey: the channel's guide id (tvg-id, epg_channel_id) */
+typedef struct { int ch; long long start, stop; char title[100]; } Prog;
+typedef struct { Grp *g; int ng, cap, total;
+  int nch, *chG, *chK, *hs, hcap;        /* every channel by one flat index, and its id -> that index */
+  Prog *pg; int npg, pgcap, *pgFrom; } Set; /* the guide: programmes by channel, then by start; pgFrom[i]..pgFrom[i+1] are channel i's */
 
 static pthread_mutex_t SM = PTHREAD_MUTEX_INITIALIZER;
 static Src S[MAXSRC]; static int nS, loaded, dirty, want, running, pendReady; static Set cur, pend; static unsigned gen = 1; static double lastAt = -1e9;
@@ -28,27 +34,27 @@ static Src S[MAXSRC]; static int nS, loaded, dirty, want, running, pendReady; st
 static unsigned fnv(const char *s, unsigned h) { for (; s && *s; s++) h = (h ^ (unsigned char)*s) * 16777619u; return h; }
 static void copy(char *d, size_t cap, const char *s) { snprintf(d, cap, "%s", s ? s : ""); }
 static void set_free(Set *s) {
-  for (int i = 0; i < s->ng; i++) { for (int k = 0; k < s->g[i].n; k++) free(s->g[i].url[k]); free(s->g[i].url); free(s->g[i].ch); }
-  free(s->g); memset(s, 0, sizeof *s); }
+  for (int i = 0; i < s->ng; i++) { for (int k = 0; k < s->g[i].n; k++) { free(s->g[i].url[k]); free(s->g[i].ekey[k]); } free(s->g[i].url); free(s->g[i].ekey); free(s->g[i].ch); }
+  free(s->g); free(s->chG); free(s->chK); free(s->hs); free(s->pg); free(s->pgFrom); memset(s, 0, sizeof *s); }
 static int grp_of(Set *s, const char *title, int *last) {
   if (*last >= 0 && *last < s->ng && !strcmp(s->g[*last].title, title)) return *last;
   for (int i = 0; i < s->ng; i++) if (!strcmp(s->g[i].title, title)) return *last = i;
   if (s->ng == s->cap) { int nc = s->cap ? s->cap * 2 : 32; Grp *g = realloc(s->g, sizeof(Grp) * (size_t)nc); if (!g) return -1; s->g = g; s->cap = nc; }
   Grp *g = &s->g[s->ng]; memset(g, 0, sizeof *g); copy(g->title, sizeof g->title, title); return *last = s->ng++; }
-static int add_ch(Set *s, int *last, const char *group, const char *id, const char *name, const char *logo, const char *url) {
+static int add_ch(Set *s, int *last, const char *group, const char *id, const char *name, const char *logo, const char *url, const char *ekey) {
   if (s->total >= MAXCHT || !url || !*url || !name) return 0;
   int gi = grp_of(s, group && *group ? group : "Other", last); if (gi < 0) return 0; Grp *g = &s->g[gi];
   if (g->n == g->cap) { int nc = g->cap ? g->cap * 2 : 64; LiveCh *c = realloc(g->ch, sizeof(LiveCh) * (size_t)nc); if (!c) return 0; g->ch = c;
-    char **u = realloc(g->url, sizeof(char *) * (size_t)nc); if (!u) return 0; g->url = u; g->cap = nc; }
+    char **u = realloc(g->url, sizeof(char *) * (size_t)nc); if (!u) return 0; g->url = u; char **e = realloc(g->ekey, sizeof(char *) * (size_t)nc); if (!e) return 0; g->ekey = e; g->cap = nc; }
   LiveCh *c = &g->ch[g->n]; memset(c, 0, sizeof *c);
   copy(c->id, sizeof c->id, id); copy(c->type, sizeof c->type, "tv"); copy(c->name, sizeof c->name, *name ? name : "?");
   if (logo && (!strncmp(logo, "http://", 7) || !strncmp(logo, "https://", 8)) && strlen(logo) < sizeof c->logo) { copy(c->logo, sizeof c->logo, logo); copy(c->poster, sizeof c->poster, logo); }
-  g->url[g->n] = strdup(url); if (!g->url[g->n]) return 0; g->n++; s->total++; return 1; }
+  g->url[g->n] = strdup(url); if (!g->url[g->n]) return 0; g->ekey[g->n] = ekey && *ekey ? strdup(ekey) : NULL; g->n++; s->total++; return 1; }
 static void group_title(char *out, size_t cap, const Src *src, const char *group, int multi) {
   if (multi) snprintf(out, cap, "%s: %s", src->name, group && *group ? group : "Other"); else copy(out, cap, group && *group ? group : "Other"); }
 
 /* ---- M3U, read as it arrives: #EXTINF's attributes and name, then the address on the next line ---- */
-typedef struct { Set *out; const Src *src; int multi, last, count, has; char ln[8192]; size_t ll; char name[256], logo[300], group[96], tvg[96], extgrp[96]; } M3u;
+typedef struct { Set *out; const Src *src; int multi, last, count, has; char ln[8192]; size_t ll; char name[256], logo[300], group[96], tvg[96], extgrp[96], guide[1024]; } M3u;
 static void attr(const char *l, const char *k, char *out, size_t cap) {
   out[0] = 0; char pat[32]; snprintf(pat, sizeof pat, "%s=\"", k); const char *p = strcasestr(l, pat); if (!p) return; p += strlen(pat);
   const char *e = strchr(p, '"'); size_t n = e ? (size_t)(e - p) : strlen(p); if (n >= cap) n = cap - 1; memcpy(out, p, n); out[n] = 0; }
@@ -58,14 +64,15 @@ static void m3u_line(M3u *m, char *l) {
   if (!strncmp(l, "\xef\xbb\xbf", 3)) memmove(l, l + 3, strlen(l + 3) + 1); /* (a byte-order mark) */
   if (!strncasecmp(l, "#EXTINF", 7)) {
     m->has = 1; attr(l, "tvg-logo", m->logo, sizeof m->logo); attr(l, "group-title", m->group, sizeof m->group); attr(l, "tvg-id", m->tvg, sizeof m->tvg);
-    const char *nm = NULL; int q = 0; for (const char *p = l; *p; p++) { if (*p == '"') q = !q; else if (*p == ',' && !q) nm = p + 1; } /* (the name: after the last comma outside quotes) */
+    const char *nm = NULL; int q = 0; for (const char *p = l; *p; p++) { if (*p == '"') q = !q; else if (*p == ',' && !q) { nm = p + 1; break; } } /* (the name: all after the first comma outside the attributes' quotes; a name can hold commas) */
     copy(m->name, sizeof m->name, nm ? nm : ""); trim(m->name); if (!m->name[0]) attr(l, "tvg-name", m->name, sizeof m->name); return; }
+  if (!strncasecmp(l, "#EXTM3U", 7)) { attr(l, "url-tvg", m->guide, sizeof m->guide); if (!m->guide[0]) attr(l, "x-tvg-url", m->guide, sizeof m->guide); char *c = strchr(m->guide, ','); if (c) *c = 0; trim(m->guide); return; } /* (its guide: the first of them) */
   if (!strncasecmp(l, "#EXTGRP:", 8)) { copy(m->extgrp, sizeof m->extgrp, l + 8); trim(m->extgrp); return; }
   if (l[0] == '#') return;
   if (!m->has) return; /* (an address with no #EXTINF before it: not a channel of a playlist) */
   char g[96], gt[96], id[SB_ID]; copy(g, sizeof g, m->group[0] ? m->group : m->extgrp); group_title(gt, sizeof gt, m->src, g, m->multi);
   snprintf(id, sizeof id, "iptv:%s:%08x", m->src->id, fnv(l, fnv(m->tvg, fnv(m->name, 2166136261u))));
-  m->count += add_ch(m->out, &m->last, gt, id, m->name, m->logo, l);
+  m->count += add_ch(m->out, &m->last, gt, id, m->name, m->logo, l, m->tvg);
   m->has = 0; m->name[0] = m->logo[0] = m->group[0] = m->tvg[0] = 0; }
 static int m3u_sink(const unsigned char *p, size_t n, void *ud) {
   M3u *m = ud; if (!p) return 1;
@@ -73,10 +80,10 @@ static int m3u_sink(const unsigned char *p, size_t n, void *ud) {
     if (c == '\n') { m->ln[m->ll] = 0; m3u_line(m, m->ln); m->ll = 0; }
     else if (m->ll + 1 < sizeof m->ln) m->ln[m->ll++] = c; }
   return m->out->total < MAXCHT; }
-static int fetch_m3u(const Src *s, Set *out, int multi) {
+static int fetch_m3u(const Src *s, Set *out, int multi, char *guide, size_t gcap) {
   M3u *m = calloc(1, sizeof *m); if (!m) return 1; m->out = out; m->src = s; m->multi = multi; m->last = -1;
   int code = net_stream_sync(s->url, 180000, m3u_sink, m); if (m->ll) { m->ln[m->ll] = 0; m3u_line(m, m->ln); }
-  int n = m->count; free(m);
+  int n = m->count; if (guide) snprintf(guide, gcap, "%s", m->guide); free(m);
   fprintf(stderr, "[iptv] m3u %s: HTTP %d, %d channels\n", s->name, code, n);
   if (n) return 0; return code <= 0 ? 1 : code >= 400 ? 2 : 3; }
 
@@ -114,21 +121,116 @@ static int fetch_xtream(const Src *s, Set *out, int multi) {
     const char *gname = "Other"; if (lastC >= 0 && !strcmp(cid[lastC], cat)) gname = cnm[lastC]; else for (int k = 0; k < nc; k++) if (!strcmp(cid[k], cat)) { gname = cnm[k]; lastC = k; break; }
     group_title(gt, sizeof gt, s, gname, multi);
     snprintf(url, sizeof url, "%s/live/%s/%s/%s.ts", base, ue, pe, sid); snprintf(id, sizeof id, "iptv:%s:x%s", s->id, sid);
-    n += add_ch(out, &last, gt, id, js_str(x, "name", ""), js_str(x, "stream_icon", ""), url);
+    n += add_ch(out, &last, gt, id, js_str(x, "name", ""), js_str(x, "stream_icon", ""), url, js_str(x, "epg_channel_id", ""));
     if (out->total >= MAXCHT) break; }
   cJSON_Delete(st); free(cid); free(cnm);
   fprintf(stderr, "[iptv] xtream %s: %d channels\n", s->name, n);
   return n ? 0 : 3; }
+
+/* ---- the guide (XMLTV): the programmes of the channels we have, from two hours ago to sixteen ahead ---- */
+static unsigned hstr(const char *s) { unsigned h = 2166136261u; for (; *s; s++) h = (h ^ (unsigned char)tolower((unsigned char)*s)) * 16777619u; return h ? h : 1; }
+static void norm_name(const char *in, char *out, size_t cap) { /* a name to match on: letters and digits only, lower case, "HD"/"FHD"/"4K" and the like at its end dropped */
+  size_t o = 0; for (; *in && o + 1 < cap; in++) { unsigned char c = (unsigned char)*in; if (isalnum(c)) out[o++] = (char)tolower(c); else if (c >= 0x80) out[o++] = (char)c; } out[o] = 0;
+  static const char *tail[] = { "fhd", "uhd", "hd", "sd", "4k", "hevc", "h265" }; for (int r = 0; r < 2; r++) for (size_t i = 0; i < sizeof tail / sizeof *tail; i++) { size_t n = strlen(out), t = strlen(tail[i]); if (n > t + 2 && !strcmp(out + n - t, tail[i])) out[n - t] = 0; } }
+static void index_build(Set *s) { /* the flat index and the id hash (open addressing, twice the channels) */
+  s->nch = s->total; s->chG = malloc(sizeof(int) * (size_t)(s->nch + 1)); s->chK = malloc(sizeof(int) * (size_t)(s->nch + 1)); s->hcap = 64; while (s->hcap < s->nch * 2) s->hcap <<= 1;
+  s->hs = malloc(sizeof(int) * (size_t)s->hcap); if (!s->chG || !s->chK || !s->hs) { s->nch = 0; return; } for (int i = 0; i < s->hcap; i++) s->hs[i] = -1;
+  int f = 0; for (int g = 0; g < s->ng; g++) for (int k = 0; k < s->g[g].n; k++, f++) { s->chG[f] = g; s->chK[f] = k; unsigned h = hstr(s->g[g].ch[k].id) & (unsigned)(s->hcap - 1); while (s->hs[h] >= 0) h = (h + 1) & (unsigned)(s->hcap - 1); s->hs[h] = f; } }
+static int flat_of(const Set *s, const char *id) { if (!s->hs || !s->nch) return -1; unsigned h = hstr(id) & (unsigned)(s->hcap - 1);
+  while (s->hs[h] >= 0) { int f = s->hs[h]; if (!strcmp(s->g[s->chG[f]].ch[s->chK[f]].id, id)) return f; h = (h + 1) & (unsigned)(s->hcap - 1); } return -1; }
+/* a key -> channels map (several channels can share a guide id): keys kept by hash, each with the flat indices */
+typedef struct { unsigned h; char *k; int *v; int n; } KEnt; typedef struct { KEnt *e; int cap, n; } KMap;
+static void km_add(KMap *m, const char *k, int v) { if (!k || !*k) return;
+  if (m->n * 2 >= m->cap) { int nc = m->cap ? m->cap * 2 : 1024; KEnt *ne = calloc((size_t)nc, sizeof(KEnt)); if (!ne) return; for (int i = 0; i < m->cap; i++) if (m->e[i].k) { unsigned j = m->e[i].h & (unsigned)(nc - 1); while (ne[j].k) j = (j + 1) & (unsigned)(nc - 1); ne[j] = m->e[i]; } free(m->e); m->e = ne; m->cap = nc; }
+  unsigned h = hstr(k), j = h & (unsigned)(m->cap - 1); while (m->e[j].k && (m->e[j].h != h || strcasecmp(m->e[j].k, k))) j = (j + 1) & (unsigned)(m->cap - 1);
+  KEnt *e = &m->e[j]; if (!e->k) { e->k = strdup(k); e->h = h; m->n++; } for (int i = 0; i < e->n; i++) if (e->v[i] == v) return;
+  int *nv = realloc(e->v, sizeof(int) * (size_t)(e->n + 1)); if (!nv) return; e->v = nv; e->v[e->n++] = v; }
+static const KEnt *km_get(const KMap *m, const char *k) { if (!m->cap || !k || !*k) return NULL; unsigned h = hstr(k), j = h & (unsigned)(m->cap - 1);
+  while (m->e[j].k) { if (m->e[j].h == h && !strcasecmp(m->e[j].k, k)) return &m->e[j]; j = (j + 1) & (unsigned)(m->cap - 1); } return NULL; }
+static void km_free(KMap *m) { for (int i = 0; i < m->cap; i++) { free(m->e[i].k); free(m->e[i].v); } free(m->e); memset(m, 0, sizeof *m); }
+static long long days_civil(int y, int m, int d) { y -= m <= 2; long long era = (y >= 0 ? y : y - 399) / 400; unsigned yoe = (unsigned)(y - era * 400), doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1), doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return era * 146097 + (long long)doe - 719468; }
+static long long xml_time(const char *t) { /* "20261208140000 +0100" -> seconds since 1970 (UTC) */
+  int Y, M, D, h, mi, se = 0; if (!t || sscanf(t, "%4d%2d%2d%2d%2d%2d", &Y, &M, &D, &h, &mi, &se) < 5) return 0;
+  long long v = days_civil(Y, M, D) * 86400 + h * 3600 + mi * 60 + se; const char *z = t + 14; while (*z == ' ') z++;
+  if ((*z == '+' || *z == '-') && isdigit((unsigned char)z[1])) { int oh = (z[1] - '0') * 10 + (z[2] - '0'), om = (z[3] - '0') * 10 + (z[4] - '0'); long long off = oh * 3600 + om * 60; v += *z == '+' ? -off : off; }
+  return v; }
+static void xattr(const char *el, const char *end, const char *k, char *out, size_t cap) { /* an attribute inside an element's opening tag */
+  out[0] = 0; size_t kl = strlen(k); const char *gt = memchr(el, '>', (size_t)(end - el)); if (!gt) gt = end;
+  for (const char *p = el; p + kl + 2 < gt; p++) if ((p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && !strncmp(p, k, kl) && p[kl] == '=' && (p[kl + 1] == '"' || p[kl + 1] == '\'')) {
+    char q = p[kl + 1]; const char *a = p + kl + 2, *b = memchr(a, q, (size_t)(gt - a)); if (!b) return; size_t n = (size_t)(b - a); if (n >= cap) n = cap - 1; memcpy(out, a, n); out[n] = 0; return; } }
+static void unent(char *s, size_t cap) { /* &amp; &lt; &gt; &quot; &apos; &#n; &#xn; (and CDATA's brackets) */
+  char *r = s, *w = s; if (!strncmp(r, "<![CDATA[", 9)) { r += 9; char *e = strstr(r, "]]>"); if (e) *e = 0; }
+  while (*r) { if (*r == '&') { char *e = strchr(r, ';'); if (e && e - r < 10) { unsigned cp = 0; int ok = 1;
+        if (!strncmp(r, "&amp;", 5)) cp = '&'; else if (!strncmp(r, "&lt;", 4)) cp = '<'; else if (!strncmp(r, "&gt;", 4)) cp = '>'; else if (!strncmp(r, "&quot;", 6)) cp = '"'; else if (!strncmp(r, "&apos;", 6)) cp = '\'';
+        else if (r[1] == '#') cp = (unsigned)strtoul(r + 2 + (r[2] == 'x' || r[2] == 'X'), NULL, r[2] == 'x' || r[2] == 'X' ? 16 : 10); else ok = 0;
+        if (ok && cp) { if (cp < 0x80) *w++ = (char)cp; else if (cp < 0x800) { *w++ = (char)(0xc0 | cp >> 6); *w++ = (char)(0x80 | (cp & 63)); } else { *w++ = (char)(0xe0 | cp >> 12); *w++ = (char)(0x80 | ((cp >> 6) & 63)); *w++ = (char)(0x80 | (cp & 63)); } r = e + 1; continue; } } }
+    *w++ = *r++; } *w = 0; (void)cap; }
+static void inner(const char *el, const char *end, const char *tag, char *out, size_t cap) { /* the text of the first <tag ...>...</tag> inside */
+  out[0] = 0; char o[24], c[24]; snprintf(o, sizeof o, "<%s", tag); snprintf(c, sizeof c, "</%s>", tag); size_t ol = strlen(o);
+  for (const char *p = el; p + ol < end; p++) if (!strncmp(p, o, ol) && (p[ol] == '>' || p[ol] == ' ')) { const char *a = memchr(p, '>', (size_t)(end - p)); if (!a) return; a++;
+    const char *b = a; while (b + strlen(c) <= end && strncmp(b, c, strlen(c))) b++; size_t n = (size_t)(b - a); if (n >= cap) n = cap - 1; memcpy(out, a, n); out[n] = 0; unent(out, cap);
+    if (n == cap - 1) { size_t L = strlen(out), i = L; while (i > 0 && (out[i - 1] & 0xc0) == 0x80) i--; if (i > 0) { unsigned char ld = (unsigned char)out[i - 1]; size_t need = ld >= 0xf0 ? 4 : ld >= 0xe0 ? 3 : ld >= 0xc0 ? 2 : 1; if (L - (i - 1) < need) out[i - 1] = 0; } } /* (cut short: no half a letter at its end) */
+    return; } }
+typedef struct { Set *s; KMap *byKey, *byName, xmap; long long from, to; int found; char *b; size_t n, cap; int gz; z_stream z; int zok, sniffed; } Xml;
+static void xml_el(Xml *x, const char *el, const char *end, int prog) {
+  char id[160]; if (!prog) { xattr(el, end, "id", id, sizeof id); if (!id[0]) return;
+      const KEnt *e = km_get(x->byKey, id); if (e) for (int i = 0; i < e->n; i++) km_add(&x->xmap, id, e->v[i]);
+      for (const char *p = el; p < end; ) { const char *d = strstr(p, "<display-name"); if (!d || d >= end) break; char nm[200], nn[200]; inner(d, end, "display-name", nm, sizeof nm); norm_name(nm, nn, sizeof nn);
+        const KEnt *f = km_get(x->byName, nn); if (f) for (int i = 0; i < f->n; i++) km_add(&x->xmap, id, f->v[i]); p = d + 13; }
+      return; }
+  xattr(el, end, "channel", id, sizeof id); if (!id[0]) return;
+  char st[40], sp[40]; xattr(el, end, "start", st, sizeof st); xattr(el, end, "stop", sp, sizeof sp); long long a = xml_time(st), b = xml_time(sp); if (!a) return; if (!b) b = a + 1800;
+  if (b < x->from || a > x->to) return;
+  const KEnt *e = km_get(&x->xmap, id); if (!e) e = km_get(x->byKey, id); if (!e) return; /* (a guide with no <channel> list: its ids against the channels' own) */
+  char t[100]; inner(el, end, "title", t, sizeof t); if (!t[0]) return;
+  Set *s = x->s; for (int i = 0; i < e->n; i++) { if (s->npg >= 400000) return; if (s->npg == s->pgcap) { int nc = s->pgcap ? s->pgcap * 2 : 4096; Prog *np = realloc(s->pg, sizeof(Prog) * (size_t)nc); if (!np) return; s->pg = np; s->pgcap = nc; }
+    Prog *p = &s->pg[s->npg++]; p->ch = e->v[i]; p->start = a; p->stop = b; snprintf(p->title, sizeof p->title, "%s", t); x->found++; } }
+static void xml_feed(Xml *x, const char *p, size_t n) { /* the text as it comes: whole <channel> and <programme> elements taken out of it */
+  if (x->n + n + 1 > x->cap) { size_t nc = (x->n + n + 1) * 2; char *nb = realloc(x->b, nc); if (!nb) return; x->b = nb; x->cap = nc; } memcpy(x->b + x->n, p, n); x->n += n; x->b[x->n] = 0;
+  size_t i = 0; for (;;) { char *lt = memchr(x->b + i, '<', x->n - i); if (!lt) { i = x->n; break; } size_t at = (size_t)(lt - x->b);
+    int prog = !strncmp(lt, "<programme", 10) && (lt[10] == ' ' || lt[10] == '>'), chan = !strncmp(lt, "<channel", 8) && (lt[8] == ' ' || lt[8] == '>');
+    if (!prog && !chan) { if (x->n - at < 12) { i = at; break; } i = at + 1; continue; }
+    const char *close = prog ? "</programme>" : "</channel>"; char *e = strstr(lt, close); if (!e) { if (x->n - at > (1u << 20)) i = at + 1; else { i = at; break; } continue; } /* (an element cut by the chunk: wait for the rest; a runaway one passed over) */
+    e += strlen(close); xml_el(x, lt, e, prog); i = (size_t)(e - x->b); }
+  if (i) { memmove(x->b, x->b + i, x->n - i); x->n -= i; x->b[x->n] = 0; } }
+static int xml_sink(const unsigned char *p, size_t n, void *ud) {
+  Xml *x = ud; if (!p) return 1;
+  if (!x->sniffed && n) { x->sniffed = 1; x->gz = n >= 2 && p[0] == 0x1f && p[1] == 0x8b; if (x->gz) { memset(&x->z, 0, sizeof x->z); x->zok = inflateInit2(&x->z, 16 + MAX_WBITS) == Z_OK; } }
+  if (!x->gz) { xml_feed(x, (const char *)p, n); return 1; }
+  if (!x->zok) return 0; unsigned char out[65536]; x->z.next_in = (unsigned char *)p; x->z.avail_in = (unsigned)n;
+  while (x->z.avail_in) { x->z.next_out = out; x->z.avail_out = sizeof out; int r = inflate(&x->z, Z_NO_FLUSH); size_t got = sizeof out - x->z.avail_out; if (got) xml_feed(x, (const char *)out, got);
+    if (r == Z_STREAM_END) { inflateReset(&x->z); continue; } if (r != Z_OK && r != Z_BUF_ERROR) return 0; if (r == Z_BUF_ERROR && !got) break; }
+  return 1; }
+static int prog_cmp(const void *a, const void *b) { const Prog *x = a, *y = b; if (x->ch != y->ch) return x->ch < y->ch ? -1 : 1; return x->start < y->start ? -1 : x->start > y->start; }
+/* the guides of every source that is on: each one's own address (Xtream: xmltv.php; M3U: the list's url-tvg, or the one given) */
+static void fetch_guides(Set *s, const Src *list, int n, char guides[][1024]) {
+  index_build(s); if (!s->nch) return;
+  KMap byKey = { 0 }, byName = { 0 }; char nn[200];
+  for (int f = 0; f < s->nch; f++) { const Grp *g = &s->g[s->chG[f]]; int k = s->chK[f]; if (g->ekey[k]) km_add(&byKey, g->ekey[k], f); norm_name(g->ch[k].name, nn, sizeof nn); km_add(&byName, nn, f); }
+  long long now = (long long)time(NULL);
+  for (int i = 0; i < n; i++) { if (!list[i].on || !guides[i][0]) continue;
+    Xml *x = calloc(1, sizeof *x); if (!x) break; x->s = s; x->byKey = &byKey; x->byName = &byName; x->from = now - 2 * 3600; x->to = now + 16 * 3600;
+    int code = net_stream_sync(guides[i], 240000, xml_sink, x); if (x->zok) inflateEnd(&x->z);
+    fprintf(stderr, "[iptv] guide for %s: HTTP %d, %d programmes\n", list[i].name, code, x->found);
+    pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) S[k].guide = x->found; pthread_mutex_unlock(&SM);
+    km_free(&x->xmap); free(x->b); free(x); }
+  km_free(&byKey); km_free(&byName);
+  if (s->npg) qsort(s->pg, (size_t)s->npg, sizeof(Prog), prog_cmp);
+  { int w = 0; for (int r = 0; r < s->npg; r++) if (!w || s->pg[r].ch != s->pg[w - 1].ch || s->pg[r].start != s->pg[w - 1].start) s->pg[w++] = s->pg[r]; s->npg = w; } /* (the same programme twice: once) */
+  s->pgFrom = malloc(sizeof(int) * (size_t)(s->nch + 1)); if (!s->pgFrom) return; int r = 0; for (int f = 0; f <= s->nch; f++) { while (r < s->npg && s->pg[r].ch < f) r++; s->pgFrom[f] = r; } }
 
 /* ---- the worker: every source that is on, again while changes keep coming ---- */
 static void *worker(void *arg) {
   (void)arg;
   for (;;) {
     Src list[MAXSRC]; pthread_mutex_lock(&SM); int n = nS, on = 0; memcpy(list, S, sizeof(Src) * (size_t)n); for (int i = 0; i < nS; i++) { S[i].busy = S[i].on; on += S[i].on; } want = 0; pthread_mutex_unlock(&SM);
-    Set out; memset(&out, 0, sizeof out);
-    for (int i = 0; i < n; i++) { if (!list[i].on) continue; int before = out.total;
-      int err = !strcmp(list[i].kind, "xtream") ? fetch_xtream(&list[i], &out, on > 1) : fetch_m3u(&list[i], &out, on > 1);
+    Set out; memset(&out, 0, sizeof out); static char guides[MAXSRC][1024];
+    for (int i = 0; i < n; i++) { guides[i][0] = 0; if (!list[i].on) continue; int before = out.total; int xt = !strcmp(list[i].kind, "xtream");
+      int err = xt ? fetch_xtream(&list[i], &out, on > 1) : fetch_m3u(&list[i], &out, on > 1, guides[i], sizeof guides[i]);
+      if (list[i].epg[0]) snprintf(guides[i], sizeof guides[i], "%s", list[i].epg); /* (one given by hand: it wins) */
+      else if (xt && !err) { char base[1024], ue[400], pe[400]; xt_base(list[i].url, base, sizeof base); enc(list[i].user, ue, sizeof ue); enc(list[i].pass, pe, sizeof pe); snprintf(guides[i], sizeof guides[i], "%s/xmltv.php?username=%s&password=%s", base, ue, pe); }
       pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) { S[k].n = out.total - before; S[k].err = err; S[k].busy = 0; } pthread_mutex_unlock(&SM); }
+    { int on2 = 0; for (int i = 0; i < n; i++) on2 += list[i].on; if (on2 && out.total) fetch_guides(&out, list, n, guides); else index_build(&out); } /* (the channels first, then their guide) */
     pthread_mutex_lock(&SM); if (pendReady) set_free(&pend); pend = out; pendReady = 1; int again = want; if (!again) running = 0; pthread_mutex_unlock(&SM);
     if (!again) return NULL; }
 }
@@ -146,13 +248,13 @@ static void load(void) {
   const cJSON *a = store_root_node(STORE_KEY); const cJSON *o; pthread_mutex_lock(&SM); nS = 0;
   cJSON_ArrayForEach(o, a) { if (nS >= MAXSRC) break; Src *s = &S[nS]; memset(s, 0, sizeof *s);
     copy(s->id, sizeof s->id, js_str(o, "id", "")); copy(s->kind, sizeof s->kind, js_str(o, "kind", "m3u")); copy(s->name, sizeof s->name, js_str(o, "name", ""));
-    copy(s->url, sizeof s->url, js_str(o, "url", "")); copy(s->user, sizeof s->user, js_str(o, "user", "")); copy(s->pass, sizeof s->pass, js_str(o, "pass", ""));
+    copy(s->url, sizeof s->url, js_str(o, "url", "")); copy(s->user, sizeof s->user, js_str(o, "user", "")); copy(s->pass, sizeof s->pass, js_str(o, "pass", "")); copy(s->epg, sizeof s->epg, js_str(o, "epg", ""));
     s->on = js_num(o, "on", 1) != 0; if (s->id[0] && s->url[0]) nS++; }
   pthread_mutex_unlock(&SM); }
 static void save(void) {
   cJSON *a = cJSON_CreateArray(); pthread_mutex_lock(&SM);
   for (int i = 0; i < nS; i++) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "id", S[i].id); cJSON_AddStringToObject(o, "kind", S[i].kind); cJSON_AddStringToObject(o, "name", S[i].name);
-    cJSON_AddStringToObject(o, "url", S[i].url); if (S[i].user[0]) cJSON_AddStringToObject(o, "user", S[i].user); if (S[i].pass[0]) cJSON_AddStringToObject(o, "pass", S[i].pass);
+    cJSON_AddStringToObject(o, "url", S[i].url); if (S[i].user[0]) cJSON_AddStringToObject(o, "user", S[i].user); if (S[i].pass[0]) cJSON_AddStringToObject(o, "pass", S[i].pass); if (S[i].epg[0]) cJSON_AddStringToObject(o, "epg", S[i].epg);
     cJSON_AddNumberToObject(o, "on", S[i].on); cJSON_AddItemToArray(a, o); }
   pthread_mutex_unlock(&SM); store_root_set_node(STORE_KEY, a); }
 
@@ -183,6 +285,23 @@ void iptv_tick(void) {
   { static double chk; double now = app_now(); if (now - chk > 60) { chk = now; iptv_refresh(0); } }
 }
 unsigned iptv_gen(void) { return gen; }
+/* the guide: what is on now on a channel and what comes next (main thread) */
+int iptv_epg(const char *id, IptvProg *now, IptvProg *next) {
+  if (now) memset(now, 0, sizeof *now); if (next) memset(next, 0, sizeof *next); if (!iptv_is(id) || !cur.pgFrom) return 0;
+  int f = flat_of(&cur, id); if (f < 0) return 0; long long t = (long long)time(NULL); int got = 0;
+  for (int r = cur.pgFrom[f]; r < cur.pgFrom[f + 1]; r++) { const Prog *p = &cur.pg[r];
+    if (p->start <= t && t < p->stop) { if (now) { snprintf(now->title, sizeof now->title, "%s", p->title); now->start = (double)p->start; now->stop = (double)p->stop; } got |= 1;
+      if (r + 1 < cur.pgFrom[f + 1] && next) { const Prog *q = &cur.pg[r + 1]; snprintf(next->title, sizeof next->title, "%s", q->title); next->start = (double)q->start; next->stop = (double)q->stop; got |= 2; } break; }
+    if (p->start > t) { if (next) { snprintf(next->title, sizeof next->title, "%s", p->title); next->start = (double)p->start; next->stop = (double)p->stop; } got |= 2; break; } }
+  return got; }
+static void hhmm(double t, char *out, size_t cap) { time_t tt = (time_t)t; struct tm lt; localtime_r(&tt, &lt); strftime(out, cap, "%H:%M", &lt); }
+int iptv_epg_lines(const char *id, char *nowLine, size_t ncap, float *progress, char *nextLine, size_t xcap) {
+  IptvProg a, b; int got = iptv_epg(id, &a, &b); if (nowLine && ncap) nowLine[0] = 0; if (nextLine && xcap) nextLine[0] = 0; if (progress) *progress = -1; if (!got) return 0;
+  char t0[8], t1[8];
+  if ((got & 1) && nowLine) { hhmm(a.start, t0, sizeof t0); hhmm(a.stop, t1, sizeof t1); snprintf(nowLine, ncap, "%s  \xc2\xb7  %s\xe2\x80\x93%s", a.title, t0, t1);
+    if (progress && a.stop > a.start) { double k = ((double)time(NULL) - a.start) / (a.stop - a.start); *progress = (float)(k < 0 ? 0 : k > 1 ? 1 : k); } }
+  if ((got & 2) && nextLine) { hhmm(b.start, t0, sizeof t0); snprintf(nextLine, xcap, "%s %s  %s", T("Next"), t0, b.title); }
+  return got; }
 int iptv_groups(void) { return cur.ng; }
 int iptv_group(int g, const char **title, const LiveCh **ch) { if (g < 0 || g >= cur.ng) return -1; if (title) *title = cur.g[g].title; if (ch) *ch = cur.g[g].ch; return cur.g[g].n; }
 int iptv_is(const char *id) { return id && !strncmp(id, "iptv:", 5); }
@@ -192,15 +311,15 @@ int iptv_count(void) { pthread_mutex_lock(&SM); int n = nS; pthread_mutex_unlock
 char *iptv_list_json(void) {
   cJSON *a = cJSON_CreateArray(); pthread_mutex_lock(&SM);
   for (int i = 0; i < nS; i++) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "id", S[i].id); cJSON_AddStringToObject(o, "name", S[i].name); cJSON_AddStringToObject(o, "kind", S[i].kind);
-    cJSON_AddNumberToObject(o, "on", S[i].on); cJSON_AddNumberToObject(o, "n", S[i].n); cJSON_AddNumberToObject(o, "err", S[i].err); cJSON_AddNumberToObject(o, "busy", S[i].busy || (running && S[i].on && !S[i].n && !S[i].err)); cJSON_AddItemToArray(a, o); }
+    cJSON_AddNumberToObject(o, "on", S[i].on); cJSON_AddNumberToObject(o, "n", S[i].n); cJSON_AddNumberToObject(o, "err", S[i].err); cJSON_AddNumberToObject(o, "guide", S[i].guide); cJSON_AddNumberToObject(o, "busy", S[i].busy || (running && S[i].on && !S[i].n && !S[i].err)); cJSON_AddItemToArray(a, o); }
   pthread_mutex_unlock(&SM); char *s = cJSON_PrintUnformatted(a); cJSON_Delete(a); return s; }
 static void host_of(const char *url, char *out, size_t cap) { const char *h = strstr(url, "://"); h = h ? h + 3 : url; size_t n = strcspn(h, "/:?"); if (n >= cap) n = cap - 1; memcpy(out, h, n); out[n] = 0; }
-int iptv_add(const char *kind, const char *name, const char *url, const char *user, const char *pass) {
+int iptv_add(const char *kind, const char *name, const char *url, const char *user, const char *pass, const char *epg) {
   int xt = kind && !strcmp(kind, "xtream"); char u[1024]; copy(u, sizeof u, url); trim(u); if (!u[0]) return 0;
   if (!xt && strncasecmp(u, "http://", 7) && strncasecmp(u, "https://", 8)) return 0;
   if (xt && (!user || !*user || !pass || !*pass)) return 0;
   Src s; memset(&s, 0, sizeof s); copy(s.kind, sizeof s.kind, xt ? "xtream" : "m3u"); copy(s.url, sizeof s.url, u); copy(s.user, sizeof s.user, xt ? user : ""); copy(s.pass, sizeof s.pass, xt ? pass : "");
-  copy(s.name, sizeof s.name, name); trim(s.name); if (!s.name[0]) host_of(u, s.name, sizeof s.name);
+  copy(s.name, sizeof s.name, name); trim(s.name); if (epg && (!strncasecmp(epg, "http://", 7) || !strncasecmp(epg, "https://", 8))) { copy(s.epg, sizeof s.epg, epg); trim(s.epg); } if (!s.name[0]) host_of(u, s.name, sizeof s.name);
   snprintf(s.id, sizeof s.id, "%08x", fnv(s.user, fnv(s.url, fnv(s.kind, 2166136261u)))); s.on = 1;
   pthread_mutex_lock(&SM); int ok = nS < MAXSRC; for (int i = 0; ok && i < nS; i++) if (!strcmp(S[i].id, s.id)) ok = 0;
   if (ok) { S[nS++] = s; dirty = 1; } pthread_mutex_unlock(&SM); return ok; }

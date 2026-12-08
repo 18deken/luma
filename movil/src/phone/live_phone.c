@@ -18,6 +18,7 @@
 #include "phone/phone.h"
 #include "core/keys.h"
 #include "core/i18n.h"
+#include "core/iptv.h"
 #include "core/live.h"
 #include "screens/livehub.h"
 #include "screens/livepeek.h"
@@ -253,7 +254,8 @@ static void pg_info(const LiveCh *f, float IX, float y, float IW) { double now =
     float mk = 132, tw = text_width(c->name, F_H1 - 4, 800, -0.6f); if (tw > NW - mk) tw = NW - mk; /* (room kept for the mark after the name) */
     gfx_opacity_push(a); text_draw(c->name, IX, yy, F_H1 - 4, 800, WHITE_A(255), -0.6f, NW - mk, ALIGN_START);
     if (w) name_mark(IX + tw + 14, yy + lh * 0.52f, k3, st);
-    const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", IX, yy + lh + 4, F_SMALL + 1, 600, TXT2, 0, NW, ALIGN_START); gfx_opacity_pop(); }
+    { char nl[220]; float pr; if (iptv_epg_lines(c->id, nl, sizeof nl, &pr, NULL, 0) & 1) text_draw(nl, IX, yy + lh + 4, F_SMALL + 1, 650, WHITE_A(225), 0, NW, ALIGN_START); /* Luma: what is on now, in the category's place */
+      else { const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", IX, yy + lh + 4, F_SMALL + 1, 600, TXT2, 0, NW, ALIGN_START); } } gfx_opacity_pop(); }
   float nh = lh + 4 + text_line_height(F_SMALL + 1);
   acts_row(IX + IW - ACTS_W, ny + nh / 2 - 38, f ? f->id : "", f && live_pinned(f->id)); }
 /* the preview to the whole screen and back (fullK 0 its box, 1 the screen): Play grows it, then the player takes it as
@@ -411,7 +413,8 @@ float ph_live_panel_draw(float px, float top, float pw, float bot, Scroll *tabs,
     if (tun) { float ph = (float)fmod(app_now() / 0.9, 1) * 6.2832f; for (int q = 0; q <= 8; q++) { float an = ph - 2.356f + 1.5708f * q / 8; gfx_circle(nx + 9 + cosf(an) * 7, sy + 14 + sinf(an) * 7, 1.4f, ACC2); } text_draw(T("Tuning in…"), nx + 28, sy, F_SMALL, 600, sc2, 0, nw - 28, ALIGN_START); }
     else if (pl) { eq_bars(nx, sy + 4, 18, ACC2); text_draw(T("Now playing"), nx + 30, sy, F_SMALL, 700, WHITE_A(220), 0, nw - 30, ALIGN_START); }
     else if (live_reach(c->id) < 0) text_draw(T("Off air"), nx, sy, F_SMALL, 600, WHITE_A(120), 0, nw, ALIGN_START);
-    else { const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", nx, sy, F_SMALL, 600, sc2, 0, nw, ALIGN_START); }
+    else { char nl[220]; float pr; if (iptv_epg_lines(c->id, nl, sizeof nl, &pr, NULL, 0) & 1) { text_draw(nl, nx, sy, F_SMALL, 600, WHITE_A(210), 0, nw, ALIGN_START); if (pr > 0) { float bw = fminf(nw, 260); gfx_rrect(nx, sy + text_line_height(F_SMALL) + 6, bw, 4, 2, WHITE_A(40)); gfx_rrect(nx, sy + text_line_height(F_SMALL) + 6, bw * pr, 4, 2, ACC | 0xff000000u); } } /* Luma: the guide's programme now */
+      else { const char *cat = live_catalog_of(c->id); char cb[96]; text_draw(cat ? short_name(cat, cb, sizeof cb) : "", nx, sy, F_SMALL, 600, sc2, 0, nw, ALIGN_START); } }
     int fav = live_pinned(c->id); float sx = x + w - 34, scy = y + RH / 2; float fk = press_k(sx - 34, scy - 34, 68, 68); gfx_circle(sx, scy, 30, fav ? RGBA(0xf5, 0xc5, 0x18, (int)(46 + 30 * fk)) : WHITE_A((int)(14 + 20 * fk)));
     icon_draw("star", sx - 16, scy - 16, 32, fav ? GOLD : WHITE_A(150));
     float hy0 = y < top ? top : y, hy1 = y + RH > bot ? bot : y + RH;

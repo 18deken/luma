@@ -3,6 +3,7 @@
 #include "core/app.h"
 #include "core/keys.h"
 #include "core/i18n.h"
+#include "core/iptv.h"
 #include "core/live.h"
 #include "ui/livewall.h"
 #include "ui/shared.h"
@@ -282,6 +283,9 @@ static void hub_draw_body(void) {
       gfx_opacity_push(k); float lw, lh; GLuint t; if (fit_logo(art_of(c), 360, 130, &lw, &lh, &t)) { float fa = gfx_tex_fade(t); gfx_image(t, lx, y2 + 130 - lh, lw, lh, 0, WHITE_A((int)(255 * fa)), 0, 0, 1, 1); } y2 += 130 + 24; /* (its place kept while it comes: the words never jump; it fades in, at the place's foot) */
       text_draw(c->name, lx, y2, 52, 800, WHITE_A(255), -0.8f, mw, ALIGN_LEFT); y2 += text_line_height(52) + 10;
       const char *where = H.cur < H.ntab ? H.tab[H.cur].name : ""; text_draw(where, lx, y2, 25, 600, WHITE_A(170), 0, mw, ALIGN_LEFT); y2 += text_line_height(25) + 22;
+      { char nl[220], xl[220]; float pr; int eg = iptv_epg_lines(c->id, nl, sizeof nl, &pr, xl, sizeof xl); /* Luma: the guide, now and next */
+        if (eg & 1) { text_draw(nl, lx, y2, 28, 700, WHITE_A(240), 0, mw, ALIGN_LEFT); y2 += text_line_height(28) + 10; float bw = fminf(mw, 520); gfx_rrect(lx, y2, bw, 6, 3, WHITE_A(46)); if (pr > 0) gfx_rrect(lx, y2, bw * pr, 6, 3, ACC | 0xff000000u); y2 += 6 + 12; }
+        if (eg & 2) { text_draw(xl, lx, y2, 23, 600, WHITE_A(160), 0, mw, ALIGN_LEFT); y2 += text_line_height(23) + 16; } }
       gfx_opacity_pop(); if (w) ly = y2; }
     if (f) { /* the line under it fades in whenever what it says changes */
       { int sk = lpk_state(f->id, NULL, 0) * 4 + (live_reach(f->id) < 0) + (H.inPlayer && live_card()->tuning) * 2; static int lastK = -99; static char lastId[SB_ID]; static double kAt;

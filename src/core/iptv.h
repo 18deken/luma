@@ -23,9 +23,15 @@ unsigned iptv_streams(const char *id, StreamPartCb part, StreamDoneCb done, void
 void iptv_refresh(int force);           /* fetch again (force: now; else when 6 hours have passed) */
 int  iptv_count(void);                  /* how many sources there are */
 
+/* the guide (XMLTV: Xtream's own, an M3U's url-tvg, or an address given with the list), main thread */
+typedef struct { char title[100]; double start, stop; } IptvProg;
+int  iptv_epg(const char *id, IptvProg *now, IptvProg *next);   /* 1 now, 2 next, 3 both, 0 no guide for it */
+/* the same as words: "Title  ·  14:00–15:00", progress 0..1 (-1 none), "Next 15:00  Title" */
+int  iptv_epg_lines(const char *id, char *nowLine, size_t ncap, float *progress, char *nextLine, size_t xcap);
+
 /* the phone pages' side (any thread) */
 char *iptv_list_json(void);             /* the sources without their passwords: [{id,name,kind,on,n,err,busy}] (malloc'd) */
-int  iptv_add(const char *kind, const char *name, const char *url, const char *user, const char *pass); /* kind "m3u" (url) or "xtream" (url = server); 1 = added */
+int  iptv_add(const char *kind, const char *name, const char *url, const char *user, const char *pass, const char *epg); /* kind "m3u" (url) or "xtream" (url = server); epg: a guide address (optional); 1 = added */
 int  iptv_remove(const char *id);
 int  iptv_toggle(const char *id);
 #endif

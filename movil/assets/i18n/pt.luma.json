@@ -40,5 +40,8 @@
  "Check the details and try again.": "Confira os dados e tente de novo.",
  "Remove this list?": "Remover esta lista?",
  "Turn on": "Ativar",
- "Turn off": "Desativar"
+ "Turn off": "Desativar",
+ "Next": "A seguir",
+ "Guide address (XMLTV, optional)": "Endereço do guia (XMLTV, opcional)",
+ "with guide": "com guia"
 }

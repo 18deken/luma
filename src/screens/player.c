@@ -3,6 +3,7 @@
 #include "core/traktwatch.h"
 #include "screens/board.h"
 #include "core/scrobble.h"
+#include "core/iptv.h"
 #include "core/live.h"
 #include "screens/livepeek.h"
 #include "screens/livehub.h"
@@ -3306,6 +3307,10 @@ static void draw_osd(void) {
   if (P.barA.v > 0.001f && live_title()) { gfx_opacity_push(P.barA.v); gfx_offset_push(0, P.barY.v); /* a channel: no time and no bar, LIVE alone (the Channels button wears the yellow key's colour) */
     const char *lt = T("LIVE"); float lw = text_width(lt, 22, 800, 1) + 44, lh = 10 + text_line_height(22), ly = barTop + (L25 - lh) / 2, pu = 0.5f + 0.5f * sinf((float)now_() * 3.0f);
     gfx_rrect(bx, ly, lw, lh, lh / 2, RGB(0xe0, 0x2b, 0x2b)); gfx_circle(bx + 16, ly + lh / 2, 4.5f + 3 * pu, WHITE_A((int)(80 * (1 - pu)))); gfx_circle(bx + 16, ly + lh / 2, 4.5f, WHITE_A(255)); text_draw(lt, bx + 28, ly + 5, 22, 800, WHITE_A(255), 1, 0, ALIGN_LEFT);
+    { char nl[220], xl[220]; float pr; int eg = iptv_epg_lines(P.id, nl, sizeof nl, &pr, xl, sizeof xl); /* Luma: the guide beside LIVE: what is on, its progress, what follows */
+      if (eg) { float tx = bx + lw + 22, tw = SB_W - bx - tx; if (eg & 1) { text_draw(nl, tx, ly + (lh - text_line_height(24)) / 2, 24, 700, WHITE_A(245), 0, tw * 0.62f, ALIGN_LEFT);
+          float pw = fminf(tw * 0.62f, 640); gfx_rrect(tx, ly + lh + 10, pw, 5, 2.5f, WHITE_A(50)); if (pr > 0) gfx_rrect(tx, ly + lh + 10, pw * pr, 5, 2.5f, ACC | 0xff000000u); }
+        if (eg & 2) text_draw(xl, bx + lw + 22 + tw * 0.66f, ly + (lh - text_line_height(22)) / 2, 22, 600, WHITE_A(170), 0, tw * 0.34f, ALIGN_LEFT); } }
     gfx_offset_pop(); gfx_opacity_pop(); }
   else if (P.barA.v > 0.001f) { BarV b; memset(&b, 0, sizeof b); b.a = P.barA.v; b.dy = P.barY.v; b.d = dur(); b.t = P.seekT >= 0 ? P.seekT : video_time(); b.be = b.d > 0 ? video_buffered_end() : 0; b.f = P.mode == 1 && P.row == 1; b.sk = P.skOn; b.lv = live_bcast();
     b.chs = chapters_on() && !b.lv; b.nchap = P.nchap; b.chap = P.chap; b.kc = b.chs ? chap_at(b.t) : 0; b.skipsOk = P.skipsOk; b.seg[0] = (PSeg){ P.intro.has, P.intro.s, P.intro.e }; b.seg[1] = (PSeg){ P.recap.has, P.recap.s, P.recap.e }; b.seg[2] = (PSeg){ P.outro.has, P.outro.s, P.outro.e };
