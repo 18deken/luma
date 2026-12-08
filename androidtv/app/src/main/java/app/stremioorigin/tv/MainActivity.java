@@ -41,6 +41,13 @@ public class MainActivity extends SDLActivity {
        the first run's state: it gave up at once, or crashed on some TVs. Such an open starts a fresh process instead,
        with the same request (a home-screen card's link kept); and the process ends with the screen (onDestroy) */
     private static boolean nativeRan;
+
+    /* Phones and tablets use Android's own IME (Gboard or the user's selected keyboard).
+       Android TV has no touchscreen keyboard and keeps the native on-screen remote keyboard. */
+    public static boolean useSystemKeyboard() {
+        int type = getContext().getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK;
+        return type != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+    }
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         if (nativeRan) {
