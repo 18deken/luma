@@ -9,8 +9,6 @@
 # Publish: Actions > Luma APKs > Run workflow > "Publicar" ticked. The version goes up by one by itself
 #   (1.3.0, 1.3.1, 1.3.2...; the first two numbers come from pkg/appinfo.json), a release v<version> is made with the
 #   three APKs, and the installed apps offer the update.
-# Screenshots: "Capturas" ticked (or any publish): the phone APK on an emulator, pictures pushed to the branch
-#   "capturas" (capturas/<run>/*.png).
 #
 # Repository secrets (Settings > Secrets and variables > Actions):
 #   LUMA_SIGNING_PASSWORD   opens .github/signing/luma-signing.p12.enc, the fixed signing key (required to publish)
@@ -19,15 +17,11 @@ name: Luma APKs
 
 on:
   push:
-    branches-ignore: ['capturas']
+    branches: ['**']
   workflow_dispatch:
     inputs:
       publicar:
         description: 'Publicar una versión nueva (sube el número y crea el release)'
-        type: boolean
-        default: false
-      capturas:
-        description: 'Tomar capturas en un celular virtual'
         type: boolean
         default: false
 
@@ -265,47 +259,3 @@ jobs:
           files: |
             dist/*.apk
             dist/fixed/*.apk
-
-  capturas:
-    needs: apks
-    if: github.event_name == 'workflow_dispatch' && (inputs.capturas || inputs.publicar)
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: .github
-      - uses: actions/download-artifact@v4
-        with:
-          name: luma-apks
-          path: apks
-      - name: KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Phone on an emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash .github/capturas.sh
-      - name: Push the pictures to the "capturas" branch
-        run: |
-          set -e
-          D="capturas/${{ github.run_number }}"
-          git init -q repo && cd repo
-          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-          if git fetch -q --depth 1 origin capturas 2>/dev/null; then git checkout -q -b capturas FETCH_HEAD; else git checkout -q --orphan capturas; fi
-          mkdir -p "$D" && cp ../shots/* "$D/"
-          git add -A && git -c user.name="Luma CI" -c user.email="ci@users.noreply.github.com" commit -q -m "Capturas ${{ github.run_number }} (v${{ needs.apks.outputs.version }})"
-          git push -q origin capturas
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: luma-capturas
-          path: shots
