@@ -1,3 +1,4 @@
+#include "core/tmdbcat.h"
 #include "ui/xline.h"
 #include "screens/board.h"
 #include "screens/homeedit.h"
@@ -723,9 +724,9 @@ static void fy_tick(Board *b, float dt) {
   int want = fy_car(b) && (spotLike(b) || (b->ptrHold && FY.up.to > 0.5f)); tween_to(&FY.up, want ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_to(&FY.pk, fy_pill_on() && FY.n ? 1 : 0, 0.26f, EASE_CSS_EASE); }
 static void feat_fill(Board *b) {
   if (b->kind != 1 || b->nfeat || b->featLoad) return; if (fy_fill(b)) return; FY.on = 0; b->featLoad = 1; b->featGotM = b->featGotS = 0;
-  time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm); char u[200];
-  snprintf(u, sizeof u, CINEMETA "/catalog/movie/year/genre=%d.json", tm.tm_year + 1900); sb_catalog_url(u, "movie", 20, on_feat, (void *)0);
-  sb_catalog_url(CINEMETA "/catalog/series/top.json", "series", 20, on_feat, (void *)1);
+  char u[600]; /* (Luma: TMDB's trending films and series, built in) */
+  if (tmdbcat_url("/catalog/movie/tmdb.trending.json", u, sizeof u)) sb_catalog_url(u, "movie", 20, on_feat, (void *)0); else b->featGotM = 1;
+  if (tmdbcat_url("/catalog/series/tmdb.trending.json", u, sizeof u)) sb_catalog_url(u, "series", 20, on_feat, (void *)1); else b->featGotS = 1;
 }
 #define FEAT_SECS 5.0 /* the spotlight moves on by itself after this long (its current dot fills up meanwhile) */
 static void feat_arm(Board *b) { if (b->kind == 1) { b->featArmAt = app_now(); b->featAt = b->featArmAt + FEAT_SECS; } }

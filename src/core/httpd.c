@@ -2,6 +2,7 @@
 #include "core/app.h"
 #include "core/i18n.h"
 #include "core/iptv.h"
+#include "core/tmdbcat.h"
 #include <stdio.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -25,7 +26,7 @@
 #endif
 #define IDLE_SEC (15 * 60)
 #define MAX_REQ 8192     /* a request line and its headers (a pasted link can be long); anything longer is not one of ours */
-#define MAX_CONN 8
+#define MAX_CONN 48
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int alive, stopReq, nconn; static double deadline;
@@ -237,8 +238,10 @@ static void handle(int fd) {
   const char *rest = NULL;
   if (!strncmp(target, "/t/", 3) && strlen(target) >= 19 && !strncmp(target + 3, tok, 16)) {
     rest = target + 19;
-    if (*rest && strncmp(rest, "/iptv/addon/", 12) && strcmp(rest, "/iptv/send") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/list") && strcmp(rest, "/iptv/add") && strcmp(rest, "/iptv/del") && strcmp(rest, "/iptv/on") && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set")) rest = NULL; }
+    if (*rest && strncmp(rest, "/iptv/addon/", 12) && strncmp(rest, "/cat/", 5) && strcmp(rest, "/iptv/send") && strcmp(rest, "/iptv") && strcmp(rest, "/iptv/list") && strcmp(rest, "/iptv/add") && strcmp(rest, "/iptv/del") && strcmp(rest, "/iptv/on") && strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts") && strcmp(rest, "/ts/set") && strcmp(rest, "/note") && strcmp(rest, "/note/set")) rest = NULL; }
   if (!rest) { if (!strncmp(target, "/t/", 3) || !strcmp(target, "/")) { Buf b = { 0 }; pthread_mutex_lock(&mu); stale_page(&b); pthread_mutex_unlock(&mu); reply(fd, 404, "Content-Type: text/html; charset=utf-8\r\n", b.p, b.n); free(b.p); } else reply(fd, 404, NULL, NULL, 0); return; }
+  /* Luma: the built-in TMDB catalog, as an addon the app asks (core/tmdbcat.c) */
+  if (!strncmp(rest, "/cat/", 5)) { char *j = tmdbcat_http(rest + 4); if (j) reply(fd, 200, "Content-Type: application/json\r\n", j, strlen(j)); else reply(fd, 404, NULL, NULL, 0); free(j); return; }
   /* Luma: the IPTV films and series, as an addon the app asks (on this device only: 127.0.0.1) */
   if (!strncmp(rest, "/iptv/addon/", 12)) { char *j = iptv_addon_http(rest + 11); if (j) reply(fd, 200, "Content-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\n", j, strlen(j)); else reply(fd, 404, NULL, NULL, 0); free(j); return; }
   if (strcmp(rest, "/q") && strcmp(rest, "/p") && strcmp(rest, "/tmdb/set") && strcmp(rest, "/trakt/set") && strcmp(rest, "/ts/set") && strcmp(rest, "/note/set")) { pthread_mutex_lock(&mu); hits++; pthread_mutex_unlock(&mu); } /* a code was opened */

@@ -1,3 +1,4 @@
+#include "core/tmdbcat.h"
 #include "core/trailer.h"
 #include "core/net.h"
 #include "core/json.h"
@@ -435,7 +436,7 @@ static void on_cine(int st, const unsigned char *body, size_t len, void *ud) {
 static void cine_next(Job *j) {
   static const char *types[] = { "movie", "series" };
   if (j->cineTi >= 2) { with_yt(j); return; }
-  char u[256]; snprintf(u, sizeof u, "https://v3-cinemeta.strem.io/meta/%s/%s.json", types[j->cineTi++], j->imdb);
+  char u[600], sfx[96]; snprintf(sfx, sizeof sfx, "/meta/%s/%s.json", types[j->cineTi++], j->imdb); if (!tmdbcat_url(sfx, u, sizeof u)) { with_yt(j); return; } /* (Luma: TMDB's trailers, from the built-in catalog) */
   j->refs++; net_get_hdr(u, "User-Agent: " WEB_UA "\nAccept: */*", on_cine, j);
 }
 static void cinemeta_yt(Job *j) {

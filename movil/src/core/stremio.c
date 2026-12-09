@@ -110,20 +110,25 @@ cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a
    other, never sent to the account, and put back after each sync with it */
 static int ad_local(const cJSON *a) { return js_bool(js_obj(a, "flags"), "lumaLocal", 0); }
 static void strip_local(cJSON *list) { if (!list) return; for (int i = cJSON_GetArraySize(list) - 1; i >= 0; i--) if (ad_local(cJSON_GetArrayItem(list, i))) cJSON_DeleteItemFromArray(list, i); }
-static void add_local(cJSON *to, const cJSON *from) { const cJSON *a; if (from && to) cJSON_ArrayForEach(a, from) if (ad_local(a)) cJSON_AddItemToArray(to, cJSON_Duplicate(a, 1)); }
-void sb_addons_put_local(const cJSON *entry) {
-  cJSON *cur = sb_addons(); cJSON *was = NULL; const cJSON *a; if (cur) cJSON_ArrayForEach(a, cur) if (ad_local(a)) { was = (cJSON *)a; break; }
+static void add_local(cJSON *to, const cJSON *from) { const cJSON *a; int at = 0, lead = 1; if (from && to) cJSON_ArrayForEach(a, from) { if (!ad_local(a)) { lead = 0; continue; } if (lead) cJSON_InsertItemInArray(to, at++, cJSON_Duplicate(a, 1)); else cJSON_AddItemToArray(to, cJSON_Duplicate(a, 1)); } } /* (the ones that led the list lead it again) */
+static const char *ad_id(const cJSON *a) { return js_str(js_obj(a, "manifest"), "id", ""); }
+int sb_addon_hidden(const cJSON *a) { return ad_local(a) || !strcmp(ad_id(a), "com.linvo.cinemeta") || strstr(js_str(a, "transportUrl", ""), "v3-cinemeta.strem.io") != NULL; } /* Luma: built in (TMDB, IPTV) or left out (Cinemeta): never listed as addons */
+void sb_addons_put_local(const char *id, const cJSON *entry, int first) {
+  cJSON *cur = sb_addons(); cJSON *was = NULL; int at = 0, wasAt = -1; const cJSON *a;
+  if (cur) cJSON_ArrayForEach(a, cur) { if (ad_local(a) && !strcmp(ad_id(a), id)) { was = (cJSON *)a; wasAt = at; break; } at++; }
   if (!was && !entry) return;
-  if (was && entry) { char *x = cJSON_PrintUnformatted(was), *y = cJSON_PrintUnformatted(entry); int same = x && y && !strcmp(x, y); free(x); free(y); if (same) return; }
-  cJSON *list = cur ? cJSON_Duplicate(cur, 1) : cJSON_CreateArray(); strip_local(list); if (entry) cJSON_AddItemToArray(list, cJSON_Duplicate(entry, 1));
-  store_set_node("addons", list); adGenOk = 0; fprintf(stderr, "[addons] IPTV films and series %s\n", entry ? "on this device" : "gone"); }
+  if (was && entry && (!first || wasAt == 0)) { char *x = cJSON_PrintUnformatted(was), *y = cJSON_PrintUnformatted(entry); int same = x && y && !strcmp(x, y); free(x); free(y); if (same) return; }
+  cJSON *list = cur ? cJSON_Duplicate(cur, 1) : cJSON_CreateArray();
+  for (int i = cJSON_GetArraySize(list) - 1; i >= 0; i--) { const cJSON *e = cJSON_GetArrayItem(list, i); if (ad_local(e) && !strcmp(ad_id(e), id)) cJSON_DeleteItemFromArray(list, i); }
+  if (entry) { if (first) cJSON_InsertItemInArray(list, 0, cJSON_Duplicate(entry, 1)); else cJSON_AddItemToArray(list, cJSON_Duplicate(entry, 1)); }
+  store_set_node("addons", list); adGenOk = 0; if (!was || !entry) fprintf(stderr, "[addons] %s %s\n", id, entry ? "on this device" : "gone"); }
 /* a number for the addons as they are set up now (their addresses, which carry their configuration): the title
    pages kept in memory and on disk belong to one; set up again on any device, the old copies are not used (an addon
    that puts streams in its title pages would hand out the old configuration's, which it calls obsolete) */
 static unsigned addon_gen(void) {
   if (adGenOk) return adGen;
   unsigned h = 2166136261u; cJSON *a = sb_addons(); const cJSON *ad;
-  if (a) cJSON_ArrayForEach(ad, a) { for (const char *c = js_str(ad, "transportUrl", ""); *c; c++) h = (h ^ (unsigned char)*c) * 16777619u; h = (h ^ '\n') * 16777619u; }
+  if (a) cJSON_ArrayForEach(ad, a) { for (const char *c = ad_local(ad) ? ad_id(ad) : js_str(ad, "transportUrl", ""); *c; c++) h = (h ^ (unsigned char)*c) * 16777619u; h = (h ^ '\n') * 16777619u; }
   adGen = h; adGenOk = 1; return h;
 }
 /* an addon can be switched off for one profile (Settings > Addons): that person's choice (adOn_<key>, a person's key
@@ -131,7 +136,7 @@ static unsigned addon_gen(void) {
    addon list. Off, it gives that person no rows, metadata, streams or new episodes */
 void sb_addon_key(const cJSON *a, char *out, size_t cap) { const char *id = js_str(js_obj(a, "manifest"), "id", NULL); copy_str(out, cap, id && *id ? id : js_str(a, "transportUrl", "")); }
 unsigned sb_addons_sig(void) { unsigned h = 2166136261u; cJSON *l = sb_addons(); const cJSON *a; if (l) cJSON_ArrayForEach(a, l) { if (!sb_addon_on(a)) continue; char k[300]; sb_addon_key(a, k, sizeof k); for (const char *p = k; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; h = (h ^ 0x2c) * 16777619u; } return h; } /* the addons on now (the profile in use's), as one number */
-int sb_addon_on(const cJSON *a) { char k[300], sk[320]; sb_addon_key(a, k, sizeof k); snprintf(sk, sizeof sk, "adOn_%s", k); return strcmp(store_get(sk, "true"), "false") != 0; }
+int sb_addon_on(const cJSON *a) { if (!strcmp(js_str(js_obj(a, "manifest"), "id", ""), "com.linvo.cinemeta") || strstr(js_str(a, "transportUrl", ""), "v3-cinemeta.strem.io")) return 0; /* Luma: no Cinemeta (TMDB is built in) */ char k[300], sk[320]; sb_addon_key(a, k, sizeof k); snprintf(sk, sizeof sk, "adOn_%s", k); return strcmp(store_get(sk, "true"), "false") != 0; }
 typedef struct { void (*cb)(int, void *); void *ud; } ChBox;
 /* the last sync's outcome: how many addons came in and went out (by address) */
 static int addAdded, addRemoved;
@@ -218,11 +223,6 @@ static int board_defs(CatalogDef *out, int max, int from) {
 /* Home: every installed catalog, in the addons' order (it showed the first 8 and dropped the rest) */
 int sb_home_defs(CatalogDef *out, int max) {
   int n = board_defs(out, max, 0);
-  if (!n) {
-    const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" }, { "Popular · Series", "series", CINEMETA "/catalog/series/top", "cin_s_top" },
-      { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "cin_m_ir" }, { "Top Rated · Series", "series", CINEMETA "/catalog/series/imdbRating", "cin_s_ir" } };
-    for (int i = 0; i < 4 && n < max; i++) def_set(&out[n++], defs[i][0], defs[i][1], defs[i][2], NULL, 1, defs[i][3]);
-  }
   n += traktrows_defs(out + n, max - n); /* Trakt's rows last, as the official Trakt addon's come (none when the account has that addon) */
   return n;
 }
@@ -252,7 +252,6 @@ int sb_disc_cats(const char *type, CatalogDef *out, char (*addon)[64], int max) 
         if (addon) copy_str(addon[n], 64, js_str(js_obj(ad, "manifest"), "name", "")); n++; }
       ci++; }
     ai++; }
-  if (!n && max > 0) { int sr = !strcmp(type, "series"); def_set(&out[0], "Popular", sr ? "series" : "movie", sr ? CINEMETA "/catalog/series/top" : CINEMETA "/catalog/movie/top", NULL, 1, sr ? "dcs" : "dcm"); if (addon) copy_str(addon[0], 64, "Cinemeta"); n = 1; }
   return n;
 }
 /* the catalog behind a Discover def (its key "dc<addon>_<catalog>") */
@@ -277,11 +276,7 @@ void sb_disc_with_genre(CatalogDef *d, const char *genre) {
 }
 /* Discover: Cinemeta's trending and top rated, its genres (the ones its manifest offers), then every installed catalog */
 int sb_disc_defs(CatalogDef *out, int max) {
-  const char *defs[3][4] = { { "Trending · Movies", "movie", CINEMETA "/catalog/movie/top", "d_m_top" }, { "Trending · Series", "series", CINEMETA "/catalog/series/top", "d_s_top" }, { "Top Rated · Movies", "movie", CINEMETA "/catalog/movie/imdbRating", "d_m_ir" } };
-  const char *genres[5] = { "Action", "Comedy", "Sci-Fi", "Drama", "Horror" };
-  int n = 0;
-  for (int i = 0; i < 3 && n < max; i++) def_set(&out[n++], defs[i][0], defs[i][1], defs[i][2], NULL, 1, defs[i][3]);
-  for (int i = 0; i < 5 && n < max; i++) { char ex[64] = "", key[16]; addon_extra_add(ex, sizeof ex, "genre", genres[i]); snprintf(key, sizeof key, "d_g_%d", i); def_set(&out[n++], genres[i], "movie", CINEMETA "/catalog/movie/top", ex, 1, key); }
+  int n = 0; /* (Luma: the built-in TMDB catalog first, as it leads the addon list) */
   if (n < max) n += board_defs(out + n, max - n, 0);
   return n;
 }
@@ -303,8 +298,6 @@ int sb_disc_defs_f(CatalogDef *out, int max, const char *type, const char *genre
         def_set(&out[n], title, ct, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), key); def_q(&out[n], aq); n++; }
       ci++; }
     ai++; }
-  if (!n) { const char *ty[2] = { "movie", "series" }; for (int i = 0; i < 2 && n < max; i++) { if (!type_ok(ty[i], type)) continue; char ex[200] = "", path[200], key[16]; addon_extra_add(ex, sizeof ex, "genre", genre); snprintf(path, sizeof path, CINEMETA "/catalog/%s/top", ty[i]); snprintf(key, sizeof key, "fc_%d", i);
-      def_set(&out[n++], i ? "Popular · Series" : "Popular · Movies", ty[i], path, ex, 1, key); } }
   return n;
 }
 /* the genres the installed catalogs of that type offer (each once, in the order met); a short list when none says */
@@ -479,8 +472,6 @@ int sb_search_defs(const char *q, CatalogDef *out, int max) {
       addon_extra_add(ex, sizeof ex, "search", q); def_set(&out[n], js_str(cat, "name", ""), ctype, path, ex, 0, ""); def_q(&out[n], aq); n++; } }
   /* no addon that searches (signed out: none installed; or every one switched off): Cinemeta's own, as Home and Discover
      fall back to it (its suggestions came, and a search then asked nobody: a blank page) */
-  if (!n) { const char *ty[2] = { "movie", "series" }; for (int i = 0; i < 2 && n < max; i++) { char ex[300] = "", path[200], key[16]; addon_extra_add(ex, sizeof ex, "search", q); snprintf(path, sizeof path, CINEMETA "/catalog/%s/top", ty[i]); snprintf(key, sizeof key, "sc_%d", i);
-      def_set(&out[n++], i ? "Series" : "Movies", ty[i], path, ex, 1, key); } }
   return n;
 }
 
@@ -626,7 +617,7 @@ void sb_meta(const char *type, const char *id, void (*cb)(cJSON *, void *), void
   MetaReq *r = calloc(1, sizeof *r); copy_str(r->type, sizeof r->type, type); copy_str(r->id, sizeof r->id, id); snprintf(r->key, sizeof r->key, "%s_%s", type, id); r->cb = cb; r->ud = ud; r->refs = 1;
   cJSON *a = sb_addons(); const cJSON *ad; int cine = 0;
   if (a) cJSON_ArrayForEach(ad, a) { if (r->nb >= META_BASES || !addon_serves(ad, "meta", type, id)) continue; addon_base(ad, r->bases[r->nb], SB_ADDON_BASE); addon_query(ad, r->qs[r->nb], SB_ADDON_Q); if (!strcmp(r->bases[r->nb], CINEMETA)) cine = 1; r->nb++; }
-  if (sb_is_imdb(id) && !cine && r->nb < META_BASES && (!strcmp(type, "movie") || !strcmp(type, "series"))) copy_str(r->bases[r->nb++], SB_ADDON_BASE, CINEMETA);
+  (void)cine; /* (Luma: no Cinemeta behind the addons: TMDB is built in, first) */
   for (int i = 0; i < r->nb; i++) if (!strcmp(r->bases[i], CINEMETA)) r->hasCine = 1; /* (a rescue only asks Cinemeta sooner, never in addition) */
   /* a disk copy under 12 h old shows first (read and parsed on the file thread: a series' copy is a tree of hundreds of
      episodes), then the addons are asked anyway so the next visit is current */
@@ -1227,7 +1218,7 @@ void sb_stream_info(const Stream *s, char *out, size_t cap) { snprintf(out, cap,
 static int resume_valid(const cJSON *s) {
   const char *acct = js_str(s, "acct", NULL); if (!acct || strcmp(acct, sb_user_id())) return 0;
   const char *an = js_str(s, "addon", ""), *tu = js_str(s, "tu", ""); cJSON *a = sb_addons(); const cJSON *ad; if (!a || !an[0] || !tu[0]) return 0;
-  cJSON_ArrayForEach(ad, a) if (sb_addon_on(ad) && !strcmp(addon_name(ad), an) && !strcmp(js_str(ad, "transportUrl", ""), tu)) return 1;
+  cJSON_ArrayForEach(ad, a) if (sb_addon_on(ad) && !strcmp(addon_name(ad), an) && (ad_local(ad) || !strcmp(js_str(ad, "transportUrl", ""), tu))) return 1;
   return 0;
 }
 int (*sb_local_stream)(const char *id, const char *vid, Stream *out); /* the phone: a download of it, played from the phone ahead of any stream */
@@ -1284,5 +1275,5 @@ void sb_suggest(const char *q, void (*cb)(ItemList *, char[6][128], int, void *)
   SugReq *r = malloc(sizeof *r); r->cb = cb; r->ud = ud; net_get_first(url, on_sug, r); /* (ahead of the rows' requests, as net.h says; an older answer is dropped by its token. From taljeri's #121) */
 }
 /* (the phone's) how many addons are on; a streams request let go (its results are dropped by their owner's token) */
-int sb_addon_on_count(void) { cJSON *a = sb_addons(); const cJSON *ad; int n = 0; if (a) cJSON_ArrayForEach(ad, a) if (sb_addon_on(ad)) n++; return n; }
+int sb_addon_on_count(void) { cJSON *a = sb_addons(); const cJSON *ad; int n = 0; if (a) cJSON_ArrayForEach(ad, a) if (sb_addon_on(ad) && !sb_addon_hidden(ad)) n++; return n; }
 void sb_streams_cancel(unsigned tok) { (void)tok; }

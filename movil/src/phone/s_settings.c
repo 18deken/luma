@@ -59,7 +59,7 @@ static const Opt VOL[] __attribute__((unused)) = { { "10", "10%" }, { "20", "20%
 static const Opt ACCENTS[] __attribute__((unused)) = { { "logo", "From the logo" }, { "adaptive", "From the artwork" }, { "purple", "Purple" }, { "violet", "Violet" }, { "fuchsia", "Fuchsia" }, { "pink", "Pink" }, { "rose", "Rose" }, { "red", "Red" }, { "orange", "Orange" }, { "amber", "Amber" }, { "gold", "Gold" }, { "lime", "Lime" }, { "green", "Green" }, { "emerald", "Emerald" }, { "teal", "Teal" }, { "cyan", "Cyan" }, { "sky", "Sky" }, { "blue", "Blue" }, { "indigo", "Indigo" }, { "lavender", "Lavender" }, { "plum", "Plum" }, { "magenta", "Magenta" }, { "coral", "Coral" }, { "peach", "Peach" }, { "sand", "Sand" }, { "olive", "Olive" }, { "mint", "Mint" }, { "ocean", "Ocean" }, { "slate", "Slate" }, { "graphite", "Graphite" } };
 #define N(a) ((int)(sizeof(a) / sizeof(a)[0]))
 
-enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_N };
+enum { P_MAIN = 0, P_PLAY, P_SUBS, P_AUDIO, P_LOOK, P_LANG, P_ADDONS, P_ABOUT, P_DL, P_TRAKT, P_PROF, P_ROWS, P_IPTV, P_N };
 typedef struct { int page; Scroll v[P_N]; int pickKey; const Opt *pickOpts; int pickN; char code[8]; double codeAt; int syncing; } St;
 static St S;
 static float rowY;
@@ -537,14 +537,68 @@ static float rows_page(float y) {
   arYOk = 1;
   return arTop + arN * AR_UH + 30; }
 
-/* Luma: the IPTV lists' page, in this phone's own browser (the app's little server on 127.0.0.1) */
-static void iptv_act(int a, int b) { (void)a; (void)b; char u[300]; if (httpd_url_local("/iptv", u, sizeof u)) { if (!pplat_open_url(u)) toast(u, 4000, NULL); } else toast(T("Could not open the page. Try again."), 2600, NULL); }
+/* Luma: the IPTV lists, in the app: the lists (a switch each; a tap: turn on or off, or remove), Send to the TV, and a
+   form to add an M3U link or an Xtream Codes account */
+static struct { int kind, field; char nm[64], url[1024], epg[1024], us[128], pw[128]; TEd ed[5]; cJSON *list; double listAt; int sel; } IP = { 0, -1 };
+static char *ip_buf(int f, int *cap) { switch (f) { case 0: *cap = sizeof IP.nm; return IP.nm; case 1: *cap = sizeof IP.url; return IP.url; case 2: *cap = sizeof IP.epg; return IP.epg; case 3: *cap = sizeof IP.us; return IP.us; default: *cap = sizeof IP.pw; return IP.pw; } }
+static TEd *ip_ed(int f) { TEd *e = &IP.ed[f]; if (!e->s) { int cap; e->s = ip_buf(f, &cap); e->cap = cap; e->kind = f == 4 ? TED_PASS : f == 0 ? TED_NAME : TED_TEXT; e->lower = 0; } return e; }
+static int ip_typing(void) { return IP.field >= 0 && (SDL_IsTextInputActive() || phone_keyboard_on()); }
+static void ip_focus(int f, int b) { (void)b; IP.field = f; phone_keyboard(1); }
+static void ip_kb_off(void) { IP.field = -1; phone_keyboard(0); }
+static void ip_off_act(int a, int b) { (void)a; (void)b; ip_kb_off(); }
+static void ip_kind(int k, int b) { (void)b; IP.kind = k; if (IP.field == 2 && k) IP.field = -1; if (IP.field >= 3 && !k) IP.field = -1; }
+static const cJSON *ip_list(void) { if (!IP.list || app_now() - IP.listAt > 0.5) { cJSON_Delete(IP.list); char *j = iptv_list_json(); IP.list = j ? cJSON_Parse(j) : NULL; free(j); IP.listAt = app_now(); } return IP.list; }
+static void ip_pick(int i) { const cJSON *s = cJSON_GetArrayItem(ip_list(), IP.sel); if (!s) return; char id[16]; snprintf(id, sizeof id, "%s", js_str(s, "id", ""));
+  if (i == 0) { iptv_toggle(id); IP.listAt = 0; } else if (i == 1) { iptv_remove(id); IP.listAt = 0; toast(T("List removed"), 1800, NULL); } }
+static void ip_row(int i, int b) { (void)b; const cJSON *s = cJSON_GetArrayItem(ip_list(), i); if (!s) return; IP.sel = i; ip_kb_off();
+  const char *L[3] = { js_bool(s, "on", 1) ? T("Turn off") : T("Turn on"), T("Remove"), T("Cancel") }; choices_open(js_str(s, "name", ""), L, 3, -1, ip_pick); }
+static void ip_switch(int i, int b) { (void)b; const cJSON *s = cJSON_GetArrayItem(ip_list(), i); if (!s) return; iptv_toggle(js_str(s, "id", "")); IP.listAt = 0; pplat_haptic_k(HK_PICK, 0.8f); }
+static void ip_send(int a, int b) { (void)a; (void)b; int r = cast_send_iptv(); toast(r > 0 ? T("Sent. The TV is loading them.") : T("No TV linked. Connect to your TV with Cast and try again."), 3200, NULL); }
+static void ip_add(int a, int b) { (void)a; (void)b; const char *kind = IP.kind ? "xtream" : "m3u"; char *u = IP.url; while (*u == ' ') u++;
+  if (!*u) { toast(IP.kind ? T("Enter the server address") : T("Enter the list address"), 2400, NULL); return; }
+  if (IP.kind && (!IP.us[0] || !IP.pw[0])) { toast(T("Enter the username and password"), 2400, NULL); return; }
+  if (!iptv_add(kind, IP.nm, u, IP.us, IP.pw, IP.kind ? "" : IP.epg)) { toast(T("Check the details and try again."), 2600, NULL); return; }
+  IP.nm[0] = IP.url[0] = IP.epg[0] = IP.us[0] = IP.pw[0] = 0; for (int i = 0; i < 5; i++) ted_reset(&IP.ed[i]); ip_kb_off(); IP.listAt = 0;
+  pplat_haptic_k(HK_POP, 1); toast(T("Added. Its channels arrive in a moment."), 2600, NULL); }
+static const char *ip_status(const cJSON *s, char *buf, size_t cap) {
+  if (!js_bool(s, "on", 1)) return T("Off"); if (js_bool(s, "busy", 0)) return T("Loading\xe2\x80\xa6");
+  int e = (int)js_num(s, "err", 0); if (e == 1) return T("No connection to the list"); if (e == 2) return T("The server refused the list"); if (e == 3) return T("No channels in it"); if (e == 4) return T("The account was not accepted");
+  char n[16]; snprintf(n, sizeof n, "%d", (int)js_num(s, "n", 0)); snprintf(buf, cap, "%s \xc2\xb7 %s %s%s%s", !strcmp(js_str(s, "kind", ""), "xtream") ? "Xtream" : "M3U", n, T("channels"), js_num(s, "guide", 0) > 0 ? " \xc2\xb7 " : "", js_num(s, "guide", 0) > 0 ? T("with guide") : ""); return buf; }
+static float ip_field(float y, int f, const char *hint) { float x = gx + 26, w = gw - 52, h = 84; TEd *e = ip_ed(f);
+  if (ted_field(e, x, y + 8, w, h, F_BODY, 500, TXT, hint, WHITE_A(110), ip_typing() && IP.field == f, f == 4)) ip_focus(f, 0);
+  gfx_rect(x, y + 8 + h - 2, w, 2, ip_typing() && IP.field == f ? (ACC2 | 0xff000000u) : WHITE_A(36)); return h + 16; }
+static float iptv_page(float y) {
+  const cJSON *l = ip_list(), *s; int n = l ? cJSON_GetArraySize(l) : 0;
+  if (ip_typing()) hit_act(0, 0, SB_W, SB_H, ip_off_act, 0, 0); /* (a tap outside the fields: the keyboard goes) */
+  /* add */
+  y += head(y, T("Add a list"));
+  { float cx = PAD + 6; cx += chip(cx, y, T("M3U link"), IP.kind == 0, ip_kind, 0, 0) + 14; chip(cx, y, T("Xtream Codes"), IP.kind == 1, ip_kind, 1, 0); y += 86; }
+  { int nf = IP.kind ? 4 : 3; float h = nf * 100 + 24 + 110; grp_h(y, h); float yy = y + 8;
+    yy += ip_field(yy, 0, T("Name (optional)"));
+    yy += ip_field(yy, 1, IP.kind ? T("Server (http://host:port)") : T("List address (http://\xe2\x80\xa6)"));
+    if (IP.kind) { yy += ip_field(yy, 3, T("Username")); yy += ip_field(yy, 4, T("Password")); } else yy += ip_field(yy, 2, T("Guide address (XMLTV, optional)"));
+    button(gx + 26, y + h - 110, gw - 52, 84, "st_add", T("Add"), 1, ip_add, 0, 0); y = grp_end(); }
+  /* the lists */
+  if (n) { y += head(y, T("Your IPTV lists")); grp(y, n); int i = 0;
+    cJSON_ArrayForEach(s, l) { char st[200]; rowSubOk = 1; rres = 140; row_base(y, NULL, 0, js_str(s, "name", "?"), ip_status(s, st, sizeof st), RH); hit_act(gx, y, gw - 150, RH, ip_row, i, 0);
+      switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, js_bool(s, "on", 1)); hit_act(gx + gw - 150, y, 150, RH, ip_switch, i, 0); y += RH; i++; }
+    y = grp_end();
+    grp(y, 1); rowSubOk = 1; act_row(y, "ph_cast", TINT_BLUE, T("Send the lists to the TV"), T("To a Luma TV on the same Wi-Fi, connected with Cast"), ip_send, 0); y = grp_end(); }
+  else y += 20 + 34 * text_draw_wrapped(T("No lists yet."), PAD + 12, y, SB_W - 2 * PAD - 24, 2, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
+  y = soft_hint(y, 1, T("Live channels show up in Live TV. The films and series of an Xtream account show up as a source when you open a title."), 3);
+  return y; }
+static int ip_key(int k) { if (S.page != P_IPTV || IP.field < 0) return 0;
+  if (SDL_IsTextInputActive() && ted_key(ip_ed(IP.field), k)) return 1;
+  if (k == K_BACK) { if (SDL_IsTextInputActive()) { int cap; char *b = ip_buf(IP.field, &cap); if (b[0]) { ted_backspace(ip_ed(IP.field)); return 1; } } ip_kb_off(); return 1; }
+  if (k == K_OK) { int next = IP.field == 0 ? 1 : IP.field == 1 ? (IP.kind ? 3 : 2) : IP.field == 3 ? 4 : -1; if (next < 0) { ip_kb_off(); ip_add(0, 0); } else IP.field = next; return 1; }
+  return 0; }
+static void ip_text(const char *t) { if (S.page != P_IPTV || IP.field < 0) return; ted_insert(ip_ed(IP.field), t); }
 static float main_list(float y) {
       const cJSON *u = store_node("user"); int in = sb_signed_in(); (void)u;
       if (profiles_on()) { const Profile *p = profiles_get(profiles_active()); char nm[64] = ""; if (p) profiles_short(p->name, nm, sizeof nm); grp(y, 1); face_row(y, p, T("Profiles"), nm, page_act, P_PROF); y = grp_end(); } /* (who is watching, first) */
       y += head(y, T("Watch")); grp(y, 3);
       nav_row(y, "st_play", TINT_GREEN, T("Playback"), T("Best stream, next episode, seek step"), P_PLAY); y += RH;
-      { char sub[64]; int n = iptv_count(); if (n) snprintf(sub, sizeof sub, "%s: %d", T("Lists"), n); else snprintf(sub, sizeof sub, "%s", T("M3U lists and Xtream accounts in Live TV")); act_row(y, "ph_tv", TINT_TEAL, T("IPTV lists"), sub, iptv_act, 0); y += RH; } /* Luma */
+      { char sub[64]; int n = iptv_count(); if (n) snprintf(sub, sizeof sub, "%s: %d", T("Lists"), n); else snprintf(sub, sizeof sub, "%s", T("M3U lists and Xtream accounts in Live TV")); rowSubOk = 1; nav_row(y, "ph_tv", TINT_TEAL, T("IPTV lists"), sub, P_IPTV); y += RH; } /* Luma */
       nav_row(y, "ph_down", TINT_BLUE, T("Downloads"), NULL, P_DL); y = grp_end();
       y += head(y, T("Screens")); grp(y, 2);
       nav_row(y, "st_look", TINT_PURPLE, T("Appearance"), T("Spoilers"), P_LOOK); y += RH;
@@ -651,6 +705,7 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
     case P_AUDIO: title = T("Audio"); break; /* (gone: its one row is in Playback) */
     case P_PROF: title = T("Profiles"); y = prof_page(y); break;
     case P_ROWS: title = T("Arrange rows"); y = rows_page(y); break;
+    case P_IPTV: title = T("IPTV lists"); y = iptv_page(y); break; /* Luma */
     case P_LOOK: title = T("Appearance"); y = look_preview(y); grp(y, 1); nav_row(y, NULL, 0, T("Arrange rows"), NULL, P_ROWS); y = grp_end(); grp(y, 1); /* (Luma: no accent row: always the logo's gold) */
       ch_row(y, T("Spoilers"), NULL, "spoilers", SPOILO, N(SPOILO), "off"); y = grp_end();
       if (0) { /* (Luma: no colour grid) the colours: the two that follow the title (its logo, its artwork), then the twenty-eight (graphite last), in a centred grid of fives; held, a bubble of glass lifts over the colour under the finger and follows it across, picking as it goes */
@@ -692,9 +747,9 @@ static float page_body(int pg, float y, const char **titleOut) { const char *tit
       if (keyRow) { int on = tmdb_has_key(); act_row(y, NULL, 0, T("Titles and descriptions"), on ? T("In the app\xe2\x80\x99s language, from TMDB") : T("Only in English. Add a free TMDB key in Settings on the TV"), NULL, 0); y += RH;
         if (on) { act_row(y, NULL, 0, T("Remove the TMDB key"), T("Titles and descriptions go back to English"), tmdb_act, 0); y += RH; } }
       if (keyRow) y = gTop + gH + 30; break; }
-    case P_ADDONS: { title = T("Addons"); cJSON *list = sb_addons(); int n = cJSON_GetArraySize(list), i = 0; const cJSON *ad;
+    case P_ADDONS: { title = T("Addons"); cJSON *list = sb_addons(); int n = 0, i = 0; const cJSON *ad; if (list) cJSON_ArrayForEach(ad, list) if (!sb_addon_hidden(ad)) n++; /* (Luma: TMDB and IPTV are built in, Cinemeta left out: not listed) */
       grp(y, 2); act_row(y, "st_add", TINT_GREEN, T("Add an addon"), T("From its link"), add_act, 0); y += RH; act_row(y, "st_addon", TINT_PINK, S.syncing ? T("Syncing…") : T("Sync addons now"), T("Fetch your addon list from your account"), sync_act, 0); y = grp_end();
-      if (n) { grp(y, n); cJSON_ArrayForEach(ad, list) { const cJSON *mf = js_obj(ad, "manifest"); const char *nm = js_str(mf, "name", js_str(ad, "transportUrl", "?")); char ds[300]; snprintf(ds, sizeof ds, "%s", js_str(mf, "description", ""));
+      if (n) { grp(y, n); cJSON_ArrayForEach(ad, list) { if (sb_addon_hidden(ad)) { i++; continue; } const cJSON *mf = js_obj(ad, "manifest"); const char *nm = js_str(mf, "name", js_str(ad, "transportUrl", "?")); char ds[300]; snprintf(ds, sizeof ds, "%s", js_str(mf, "description", ""));
           if (js_bool(js_obj(mf, "behaviorHints"), "adult", 0)) { size_t L = strlen(ds); snprintf(ds + L, sizeof ds - L, "%s%s", L ? "   " : "", T("Adult content")); } /* the manifest's own warning */
           rres = 150; row_base(y, NULL, 0, nm, ds, RH); if (!sb_addon_on(ad)) text_draw(T("Off"), gx + gw - 26 - 32 - 14, y + RH / 2 - text_line_height(F_SMALL) / 2.0f, F_SMALL, 700, TXT3, 0, 0, ALIGN_END); icon_draw("ph_chev", gx + gw - 26 - 32, y + RH / 2 - 16, 32, WHITE_A(100)); hit_act(gx, y, gw, RH, addon_open, i, 0); y += RH; i++; } /* a tap: its own sheet */ y = grp_end(); }
       else text_draw_wrapped(T("No addons. Sign in, or add them from the Stremio site on this phone."), PAD, y + 20, SB_W - 2 * PAD, 3, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
@@ -745,11 +800,12 @@ static void s_draw(void) {
   if (under) gfx_offset_pop();
 }
 static void ar_done_go(void) { direct = 1; dscP = &phHome; dscId = SCR_HOME; if (!sb.drag) sbGo = 1; } /* (as a swipe back, to Home under it) */
-static int s_key(int k) { if (k == K_BACK) { if (ph_sheet_on()) return 0; if (direct && S.page == P_MAIN) { direct = 0; return 0; } /* back where it was opened from */ if (S.page != P_MAIN) { if (!sb.drag) sbGo = 1; return 1; } return 0; } /* (Back: the page slides away as the swipe takes it, onto the one under it) */ if (k == K_CH_UP) { S.v[S.page].pos = 0; return 1; } return 0; }
+static int s_key(int k) { if (ip_key(k)) return 1; if (k == K_BACK) { if (ph_sheet_on()) return 0; if (direct && S.page == P_MAIN) { direct = 0; return 0; } /* back where it was opened from */ if (S.page != P_MAIN) { if (!sb.drag) sbGo = 1; return 1; } return 0; } /* (Back: the page slides away as the swipe takes it, onto the one under it) */ if (k == K_CH_UP) { S.v[S.page].pos = 0; return 1; } return 0; }
 static void phSet_out(float k) { phone_out(s_draw, k); }
-static void s_leave(void) { direct = 0; }
+static void s_leave(void) { direct = 0; if (IP.field >= 0) ip_kb_off(); }
+static void s_text(const char *t) { ip_text(t); }
 int ph_settings_direct(void) { return direct; }
-Screen phSet = { s_enter, s_leave, s_key, NULL, s_draw, NULL, NULL, NULL, NULL, phSet_out };
+Screen phSet = { s_enter, s_leave, s_key, NULL, s_draw, NULL, NULL, s_text, NULL, phSet_out };
 void ph_settings_arrange_from_home(const char *title) { arOpenPress = ph_last_press(); snprintf(arWant, sizeof arWant, "%s", title ? title : ""); phSettingsPage = P_ROWS; dscP = &phHome; dscId = SCR_HOME; arMode = 1; arSeen = app_now() + 1; pplat_haptic_k(HK_PICK, 0.9f); app_go(SCR_SET, NULL, 0); }
 void ph_settings_open_about(void) { app_go(SCR_SET, NULL, 0); S.page = P_ABOUT; }
 void ph_settings_open_rows(void) { app_go(SCR_SET, NULL, 0); S.page = P_ROWS; if (getenv("SB_ROWS_MODE")) { arMode = 1; arSeen = app_now() + 5; } } /* (development: SB_OPEN=rows, SB_ROWS_MODE=1 in arrange mode) */

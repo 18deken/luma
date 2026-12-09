@@ -3,6 +3,7 @@
 #include "core/traktwatch.h"
 #include "core/taste.h"
 #include "core/scrobble.h"
+#include "core/tmdbcat.h"
 #include "core/live.h"
 #include "screens/homeedit.h"
 #include "screens/livehub.h"
@@ -1134,7 +1135,7 @@ void app_back_in_front(void) { lastIn = SDL_GetTicks() / 1000.0; app_pace_again(
    phone, Trakt, the library, the film's own state (paused for it) */
 void app_tick_behind(float dt) {
   DT = dt; NOW = SDL_GetTicks() / 1000.0; FRAME++;
-  away_tick(); sync_tick(); scrobble_tick(); tw_tick(); live_tick(); best_tick(); trailer_tick(); plat_luna_pump(); castlink_tick(dt); player_tick(dt); /* (a phone's best stream, channel or trailer still starts) */
+  away_tick(); sync_tick(); scrobble_tick(); tw_tick(); live_tick(); tmdbcat_tick(); best_tick(); trailer_tick(); plat_luna_pump(); castlink_tick(dt); player_tick(dt); /* (a phone's best stream, channel or trailer still starts) */
 }
 /* #129: the launch's title, as OK on its Continue Watching card opens it (the stream this TV kept, else the best one
    when that is on, else the title page); a title not in Continue Watching (or another episode of it): its page. Only

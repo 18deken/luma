@@ -141,7 +141,7 @@ static void set_act(Setting *s, const char *k, const char *lb, const char *ds) {
 static int addon_opts(void) {
   int n = 0; cJSON *l = sb_addons(); const cJSON *a;
   set_act(&addonS[n++], "__sync", "Sync addons now", "Fetch your addon list from your account");
-  if (l) cJSON_ArrayForEach(a, l) { const cJSON *m = js_obj(a, "manifest"); const char *nm = js_str(m, "name", ""); if (!*nm || n >= 40) continue;
+  if (l) cJSON_ArrayForEach(a, l) { const cJSON *m = js_obj(a, "manifest"); const char *nm = js_str(m, "name", ""); if (!*nm || n >= 40 || sb_addon_hidden(a)) continue;
     char key[160], ak[150]; sb_addon_key(a, ak, sizeof ak); snprintf(key, sizeof key, "adOn_%s", ak);
     Setting *s = &addonS[n++]; set_s(s, key, nm, "", OO, 2, "true"); s->raw = 1;
     char ds[200] = ""; const char *ver = js_str(m, "version", ""); if (*ver) snprintf(ds, sizeof ds, "v%s", ver);
@@ -770,7 +770,7 @@ static void preview_acct(float x, float y, float w) {
   char ini[8] = "?"; if (em && *em) { ini[0] = (char)toupper((unsigned char)em[0]); ini[1] = 0; }
   text_draw(ini, cx, cy - text_line_height(58) / 2.0f, 58, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
   char libn[16], adn[16]; { int n = 0; const cJSON *it; cJSON *l = store_node("lib"); if (cJSON_IsObject(l)) cJSON_ArrayForEach(it, l) if (!cJSON_IsTrue(cJSON_GetObjectItem(it, "removed")) && !cJSON_IsTrue(cJSON_GetObjectItem(it, "temp"))) n++; thousands(n, libn, sizeof libn); }
-  { cJSON *a = sb_addons(); snprintf(adn, sizeof adn, "%d", a ? cJSON_GetArraySize(a) : 0); }
+  { cJSON *a = sb_addons(); const cJSON *x; int c = 0; if (a) cJSON_ArrayForEach(x, a) if (!sb_addon_hidden(x)) c++; snprintf(adn, sizeof adn, "%d", c); }
   /* the two figures on the far side, then the words in what is left */
   float fw0 = fmaxf(text_width(libn, 46, 800, -0.6f), text_width(T("Library"), 18, 700, 1.2f) + 8), fw1 = fmaxf(text_width(adn, 46, 800, -0.6f), text_width(T("Addons"), 18, 700, 1.2f) + 8), gap = 44, fy = cy - (text_line_height(46) + 2 + text_line_height(18)) / 2;
   float f1x = rtl ? x + pad : x + w - pad, f0x = rtl ? f1x + fw1 + gap : f1x - fw1 - gap;

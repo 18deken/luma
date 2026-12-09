@@ -42,6 +42,7 @@
 #include "ui/qrcard.h"
 #include "core/httpd.h"
 #include "core/iptv.h"
+#include "screens/iptvform.h"
 #include "core/update.h"
 #include "screens/logcard.h"
 #include "screens/welcome.h"
@@ -105,7 +106,7 @@ static int lookList, openLookList; /* Appearance as the plain list (else two row
 #define NCAT 13
 #define MAXROWS 48
 static Setting profS[PROF_MAX + 2]; /* Profiles: each one (its editor), Add, Ask at start (screens/whos.c) */
-static Setting iptvS[1]; /* Luma: the IPTV lists */
+static Setting iptvS[2 + 2 * 12]; /* Luma: the IPTV lists: Add (M3U, Xtream), then each list's switch and its Remove */
 static Setting lookAcc, lookB[4], playBase[17], playS[13], audS[6], lookS[10], langS[44], langOpt, keyS[4], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat;
 static int cat_of(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; } /* a page by its rows (its place moves as pages come and go) */ /* (Keys leaves when this build carries every key) */
@@ -144,7 +145,7 @@ static void set_act(Setting *s, const char *k, const char *lb, const char *ds) {
 static int addon_opts(void) {
   int n = 0; cJSON *l = sb_addons(); const cJSON *a;
   set_act(&addonS[n++], "__sync", "Sync addons now", "Fetch your addon list from your account");
-  if (l) cJSON_ArrayForEach(a, l) { const cJSON *m = js_obj(a, "manifest"); const char *nm = js_str(m, "name", ""); if (!*nm || n >= 40) continue;
+  if (l) cJSON_ArrayForEach(a, l) { const cJSON *m = js_obj(a, "manifest"); const char *nm = js_str(m, "name", ""); if (!*nm || n >= 40 || sb_addon_hidden(a)) continue;
     char key[160], ak[150]; sb_addon_key(a, ak, sizeof ak); snprintf(key, sizeof key, "adOn_%s", ak);
     Setting *s = &addonS[n++]; set_s(s, key, nm, "", OO, 2, "true"); s->raw = 1;
     char ds[200] = ""; const char *ver = js_str(m, "version", ""); if (*ver) snprintf(ds, sizeof ds, "v%s", ver);
@@ -157,6 +158,23 @@ static int addon_opts(void) {
     else snprintf(s->ds, sizeof s->ds, "%s", T("Off on this TV only")); } /* (one profile: it stays this TV's choice) */
   return n;
 }
+/* Luma: the IPTV lists, in the app: Add an M3U list / an Xtream account (typed here: screens/iptvform.c), then each
+   list as a switch (on or off on this TV) with its state under it, and a way to remove it */
+static unsigned iptvSeen;
+static int iptv_opts(void) {
+  int n = 0; set_act(&iptvS[n++], "__iptvM3u", "Add an M3U list", "A link to an .m3u or .m3u8 list"); set_act(&iptvS[n++], "__iptvXt", "Add an Xtream Codes account", "Server, username and password");
+  char *js = iptv_list_json(); cJSON *l = js ? cJSON_Parse(js) : NULL; free(js); const cJSON *x; unsigned h = 2166136261u; int k = 0;
+  if (l) cJSON_ArrayForEach(x, l) { if (k++ >= 12) break; const char *id = js_str(x, "id", ""), *nm = js_str(x, "name", "?"); char key[64];
+    snprintf(key, sizeof key, "__iptvOn:%s", id); Setting *s = &iptvS[n++]; set_s(s, key, nm, "", OO, 2, "true"); s->raw = 1;
+    int on = js_bool(x, "on", 1), e = (int)js_num(x, "err", 0); char ds[200];
+    if (!on) snprintf(ds, sizeof ds, "%s", T("Off on this TV")); else if (js_bool(x, "busy", 0)) snprintf(ds, sizeof ds, "%s", T("Loading\xe2\x80\xa6"));
+    else if (e) snprintf(ds, sizeof ds, "%s", e == 1 ? T("No connection to the list") : e == 2 ? T("The server refused the list") : e == 3 ? T("No channels in it") : T("The account was not accepted"));
+    else snprintf(ds, sizeof ds, "%s \xc2\xb7 %d %s%s%s", !strcmp(js_str(x, "kind", ""), "xtream") ? "Xtream" : "M3U", (int)js_num(x, "n", 0), T("channels"), js_num(x, "guide", 0) > 0 ? " \xc2\xb7 " : "", js_num(x, "guide", 0) > 0 ? T("with guide") : "");
+    snprintf(s->ds, sizeof s->ds, "%s", ds);
+    snprintf(key, sizeof key, "__iptvDel:%s", id); Setting *d = &iptvS[n++]; char lb[96]; snprintf(lb, sizeof lb, "%s", T1("Remove {name}", "name", nm)); set_act(d, key, lb, ""); d->raw = 1;
+    for (const char *p = ds; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; for (const char *p = id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; h ^= (unsigned)on; }
+  cJSON_Delete(l); iptvSeen = h ^ (unsigned)n; return n; }
+static unsigned iptv_hash(void) { char *js = iptv_list_json(); unsigned h = 2166136261u; if (js) for (const char *p = js; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; free(js); return h; }
 /* the user's own keys, added from the phone: TMDB (titles and descriptions in the app's language, its reviews) and
    Trakt (ratings, their spread, people's comments); Language points here */
 static int tmdbOn, traktOn;
@@ -321,15 +339,14 @@ static void build(void) {
     s->opts = s->dyn; s->nopts = n; }
   int nl = lang_opts(), nk = keys_opts(), na = addon_opts();
   set_act(&acctS[0], "__logout", "Log out", ""); /* (who it is: the card above it) */
-  { static char sub[96]; int n = iptv_count(); if (n) snprintf(sub, sizeof sub, "%s: %d", T("Lists"), n); else snprintf(sub, sizeof sub, "%s", T("Add one from your phone"));
-    set_act(&iptvS[0], "__iptv", "Add or manage IPTV lists", sub); } /* Luma */
+  int ni = iptv_opts(); /* Luma */
   int nab = about_opts();
   /* grouped by task: what you watch, what the screens look like, account and system; Log out on its own, last */
   Cat c[NCAT] = {
     { "General", "Playback", "set_play", "Best stream, next episode, torrents", NULL, playS, 6, 0 }, /* (the counts: play_layout) */
     { "General", home_rows_only() ? "Arrange rows" : "Home Studio", "pf_edit", "", "hdemo", NULL, 0, 0, 2 }, /* (the tab itself opens it, on Home; its page, the studio playing) */
     { "General", "Player Studio", "ps_picture", "", "pdemo", NULL, 0, 0, 1 }, /* (the tab itself opens it; its page, the studio playing) */
-    { "General", "IPTV lists", "wn_live", "M3U lists and Xtream accounts in Live TV", NULL, iptvS, 1, 0 }, /* Luma */
+    { "General", "IPTV lists", "wn_live", "M3U lists and Xtream accounts in Live TV", NULL, iptvS, ni, 0 }, /* Luma */
     { "General", "Audio and subtitles", "set_aud", "Audio and subtitle languages, DTS, interface sounds", NULL, audS, 6, 0 }, /* (how subtitles look: Player Studio) */
     { "General", "Appearance", "set_look", "Accent colour, screensaver, clock, trailers", "look", lookS, 6, 0 }, /* (only where Home cannot be customised whole: Home Studio holds all of it) */
     { "Account and system", "Language", "set_lang", "The language of the app", NULL, langS, nl, 0 },
@@ -344,7 +361,8 @@ static void build(void) {
   play_layout(); S.dirty = 1;
   best_caps_probe(caps_known, NULL); /* (the Dolby Vision row, once the TV has said) */
 }
-static const char *cur_val(const Setting *o) { if (!strcmp(o->k, "__profAsk")) return profiles_ask_at_start() ? "true" : "false"; return store_get(o->k, o->d); }
+static const char *cur_val(const Setting *o) { if (!strcmp(o->k, "__profAsk")) return profiles_ask_at_start() ? "true" : "false";
+  if (!strncmp(o->k, "__iptvOn:", 9)) { char *js = iptv_list_json(); cJSON *l = js ? cJSON_Parse(js) : NULL; free(js); const cJSON *x; int on = 1; if (l) cJSON_ArrayForEach(x, l) if (!strcmp(js_str(x, "id", ""), o->k + 9)) on = js_bool(x, "on", 1); cJSON_Delete(l); return on ? "true" : "false"; } /* Luma */ return store_get(o->k, o->d); }
 static int is_switch(const Setting *o) { return !o->action && !o->info && o->nopts == 2 && !strcmp(o->opts[0].v, "true") && !strcmp(o->opts[1].v, "false"); }
 static int font_wt(const Setting *o, const char *v, int w) { if (!strcmp(o->k, "subsFont")) return text_sub_weight(w, atoi(v), 0); if (!strcmp(o->k, "subsFontAr")) return text_sub_weight(w, 0, atoi(v)); return w; } /* a font's own name drawn in it */
 static const char *val_text(const Setting *o, char *buf, size_t cap) {
@@ -414,6 +432,7 @@ static void ab_tick(void) {
   if (strcmp(playBase[4].ds, d)) { snprintf(playBase[4].ds, sizeof playBase[4].ds, "%s", d); playBase[4].raw = 0; play_layout(); S.dirty = 1; }
 }
 static void set_val(Setting *o, const char *v, int dir) {
+  if (!strncmp(o->k, "__iptvOn:", 9)) { if (strcmp(cur_val(o), v)) { iptv_toggle(o->k + 9); sound_play(SND_TOGGLE); orbs_pulse(ORB_DONE, 0.45f); } return; } /* Luma: a list on or off */
   if (!strcmp(o->k, "__profAsk")) { int on = !strcmp(v, "true"); if (on != profiles_ask_at_start()) { profiles_set_ask_at_start(on); sound_play(SND_TOGGLE); orbs_pulse(ORB_DONE, 0.45f); } return; } /* (kept in the account's list of profiles, not a setting) */
   if (strcmp(store_get(o->k, o->d ? o->d : ""), v)) { sound_play(SND_TOGGLE); orbs_pulse(ORB_DONE, is_switch(o) ? 0.45f : 0.3f); } /* a switch or a choice: its own tone, and the glows feel it */
   if (!strcmp(o->k, "autoBest") && !strcmp(v, "true") && !best_on()) { if (!best_speed_busy()) { best_caps_probe(NULL, NULL); best_speed_run(on_speed, NULL); } return; }
@@ -600,8 +619,8 @@ static int key(int k) {
     if (op->info) return 1;
     if (op->action && !strncmp(op->k, "__lang:", 7)) { set_val(&langOpt, op->k + 7, 0); return 1; } /* a language: at once */
     if (op->action) { if (!strcmp(op->k, "__tmdb")) { qrcard_show_tmdb(on_tmdb_card, NULL); return 1; }
-      if (!strcmp(op->k, "__iptv")) { static char u[300]; QrCardOpts o; memset(&o, 0, sizeof o); o.title = T("IPTV lists"); o.sub = T("Scan with your phone to add M3U lists or Xtream accounts, or to turn them on, off or remove them");
-        o.url = httpd_url("/iptv", u, sizeof u) ? u : NULL; o.badge = "wn_live"; o.badgeBg = ACC | 0xff000000u; qrcard_show(&o); return 1; } /* Luma */
+      if (!strcmp(op->k, "__iptvM3u") || !strcmp(op->k, "__iptvXt")) { iptvform_open(op->k[6] == 'X'); return 1; } /* Luma: typed here */
+      if (!strncmp(op->k, "__iptvDel:", 10)) { iptv_remove(op->k + 10); toast(T("List removed"), 1800, NULL); set_count(iptvS, iptv_opts()); S.dirty = 1; return 1; }
       if (!strcmp(op->k, "__tmdbOff")) { tmdb_key_clear(); relang(); toast(T("Titles and descriptions in English"), 2000, NULL); return 1; }
       if (!strcmp(op->k, "__trakt")) { qrcard_show_trakt(on_trakt_card, NULL); return 1; }
       if (!strcmp(op->k, "__traktOff")) { trakt_key_clear(); relang(); toast(T("The Trakt id is gone"), 2000, NULL); return 1; }
@@ -628,6 +647,7 @@ static void tick(float dt) {
   { extern int welcome_covers(void); int g = ncat ? cats[S.shown].go : 0; if (!welcome_covers()) { if (g != 1) pstudio_demo_free(); if (g != 2) homeedit_demo_free(); } } /* (a big picture only while its page shows; the guide over Settings may be drawing them) */
   ab_tick();
   { static unsigned ph; static char pa[12]; if (profiles_list_hash() != ph || strcmp(pa, profiles_active())) { ph = profiles_list_hash(); snprintf(pa, sizeof pa, "%s", profiles_active()); set_count(profS, prof_opts()); S.dirty = 1; } } /* a profile made, renamed or gone */
+  { static double ia; if (app_now() - ia > 1) { ia = app_now(); static unsigned ih; unsigned h = iptv_hash(); if (h != ih) { ih = h; set_count(iptvS, iptv_opts()); S.dirty = 1; } } } /* Luma: the lists' states as they change */
   if (usb_serial() != usbSeen) { usb_row(); play_layout(); S.dirty = 1; } /* a drive came or went, or its switch moved */
   if (update_serial() != aboutSeen) { for (int i = 0; i < ncat; i++) if (cats[i].opts == supS) { cats[i].n = about_opts(); if (S.cat == i && S.idx >= cats[i].n) S.idx = cats[i].n - 1; } S.dirty = 1; } /* the update moved on: its rows follow */
   { int fr = (S.zone == 1 || S.zone == 2) && S.cat == S.shown && S.idx < cats[S.shown].n && S.idx < MAXROWS && pv_kind(&cats[S.shown].opts[S.idx]) ? S.idx : -1; if (fr != pvFocusRow) { pvFocusRow = fr; pvFocusAt = app_now(); if (fr >= 0) pvKindFocusAt[pv_kind(&cats[S.shown].opts[fr])] = pvFocusAt; } } /* (a preview row focused: its scene plays from here) */
@@ -778,7 +798,7 @@ static void preview_acct(float x, float y, float w) {
   char ini[8] = "?"; if (em && *em) { ini[0] = (char)toupper((unsigned char)em[0]); ini[1] = 0; }
   text_draw(ini, cx, cy - text_line_height(58) / 2.0f, 58, 800, WHITE_A(255), 0, 0, ALIGN_CENTER);
   char libn[16], adn[16]; { int n = 0; const cJSON *it; cJSON *l = store_node("lib"); if (cJSON_IsObject(l)) cJSON_ArrayForEach(it, l) if (!cJSON_IsTrue(cJSON_GetObjectItem(it, "removed")) && !cJSON_IsTrue(cJSON_GetObjectItem(it, "temp"))) n++; thousands(n, libn, sizeof libn); }
-  { cJSON *a = sb_addons(); snprintf(adn, sizeof adn, "%d", a ? cJSON_GetArraySize(a) : 0); }
+  { cJSON *a = sb_addons(); const cJSON *x; int c = 0; if (a) cJSON_ArrayForEach(x, a) if (!sb_addon_hidden(x)) c++; snprintf(adn, sizeof adn, "%d", c); }
   /* the two figures on the far side, then the words in what is left */
   float fw0 = fmaxf(text_width(libn, 46, 800, -0.6f), text_width(T("Library"), 18, 700, 1.2f) + 8), fw1 = fmaxf(text_width(adn, 46, 800, -0.6f), text_width(T("Addons"), 18, 700, 1.2f) + 8), gap = 44, fy = cy - (text_line_height(46) + 2 + text_line_height(18)) / 2;
   float f1x = rtl ? x + pad : x + w - pad, f0x = rtl ? f1x + fw1 + gap : f1x - fw1 - gap;

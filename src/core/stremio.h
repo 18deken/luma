@@ -48,7 +48,8 @@ void sb_pull_library(void (*cb)(int changed, void *ud), void *ud);
 void sb_sync_soon(int force);          /* pull if the last one was a while ago (core/sync.c: boards rebuild when it changed) */
 unsigned sb_lib_sync_age(void);        /* ms since the last library pull began (huge when none yet) */
 cJSON *sb_addons(void);                /* the installed addon list (array), including those off on this TV */
-void sb_addons_put_local(const cJSON *entry); /* Luma: the device-only addon (NULL: none) */
+int sb_addon_hidden(const cJSON *a);  /* Luma: built in (TMDB, IPTV) or left out (Cinemeta): not shown in the addon lists */
+void sb_addons_put_local(const char *id, const cJSON *entry, int first); /* Luma: a device-only addon (by its manifest id; NULL: none; first: at the head of the list) */
 int  sb_addon_on(const cJSON *addon);  /* not switched off on this TV ("adOn_<key>") */
 unsigned sb_addons_sig(void);                /* the addons on now for the profile in use, as one number (a switch: the rows that depend on them made again) */
 void sb_addon_key(const cJSON *addon, char *out, size_t cap);  /* its manifest id, or its URL */
