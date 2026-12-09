@@ -13,6 +13,8 @@
 #include <ctype.h>
 #include <time.h>
 #include <zlib.h>
+#include <sys/stat.h>
+#include "platform/plat.h"
 #include "core/i18n.h"
 #include "core/httpd.h"
 #include "core/stremio.h"
@@ -20,10 +22,10 @@
 
 #define MAXSRC 12
 #define MAXCHT 40000              /* channels kept over every source (a big Xtream account has 20 000 and more) */
-#define EVERY (6 * 3600.0)        /* fetched again after this long */
+#define DAILY_HOUR 6               /* fetched again once a day, from this hour on (or Update now) */
 #define STORE_KEY "iptvSources"   /* on this device only (the root's tree, never a profile's) */
 
-typedef struct { char id[12], kind[8], name[64], url[1024], user[128], pass[128], epg[1024]; int on, n, err, busy, guide; } Src; /* epg: a guide address of its own (else the list's own, or Xtream's); guide: programmes found */
+typedef struct { char id[12], kind[8], name[64], url[1024], user[128], pass[128], epg[1024]; int on, n, err, busy, guide; long long at, tried; } Src; /* at: when its files were last fetched; tried: the last try (a failed one is not tried again for 30 min) */ /* epg: a guide address of its own (else the list's own, or Xtream's); guide: programmes found */
 /* err: 0 fine, 1 no answer (network), 2 the server said no (HTTP), 3 no channels in it, 4 the account was refused */
 typedef struct { char title[96]; LiveCh *ch; char **url, **ekey; int n, cap; } Grp; /* ekey: the channel's guide id (tvg-id, epg_channel_id) */
 typedef struct { int ch; long long start, stop; char title[100]; } Prog;
@@ -31,9 +33,9 @@ typedef struct { Grp *g; int ng, cap, total;
   int nch, *chG, *chK, *hs, hcap;        /* every channel by one flat index, and its id -> that index */
   Prog *pg; int npg, pgcap, *pgFrom; } Set; /* the guide: programmes by channel, then by start; pgFrom[i]..pgFrom[i+1] are channel i's */
 
-static void fetch_vod(const Src *list, int n); static void vod_take(void); static void send_tick(void); static unsigned vgen;
+static int fetch_vod_one(const Src *s); static void vod_from_disk(const Src *list, int n); static void vod_take(void); static void send_tick(void); static unsigned vgen;
 static pthread_mutex_t SM = PTHREAD_MUTEX_INITIALIZER;
-static Src S[MAXSRC]; static int nS, loaded, dirty, want, running, pendReady; static Set cur, pend; static unsigned gen = 1; static double lastAt = -1e9;
+static Src S[MAXSRC]; static int nS, loaded, dirty, want, running, pendReady; static Set cur, pend; static unsigned gen = 1;
 
 static unsigned fnv(const char *s, unsigned h) { for (; s && *s; s++) h = (h ^ (unsigned char)*s) * 16777619u; return h; }
 static void copy(char *d, size_t cap, const char *s) { snprintf(d, cap, "%s", s ? s : ""); }
@@ -160,7 +162,7 @@ static long long xml_time(const char *t) { /* "20261208140000 +0100" -> seconds 
   return v; }
 static void xattr(const char *el, const char *end, const char *k, char *out, size_t cap) { /* an attribute inside an element's opening tag */
   out[0] = 0; size_t kl = strlen(k); const char *gt = memchr(el, '>', (size_t)(end - el)); if (!gt) gt = end;
-  for (const char *p = el; p + kl + 2 < gt; p++) if ((p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && !strncmp(p, k, kl) && p[kl] == '=' && (p[kl + 1] == '"' || p[kl + 1] == '\'')) {
+  for (const char *p = el + 1; p + kl + 2 < gt; p++) if ((p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\n') && !strncmp(p, k, kl) && p[kl] == '=' && (p[kl + 1] == '"' || p[kl + 1] == '\'')) {
     char q = p[kl + 1]; const char *a = p + kl + 2, *b = memchr(a, q, (size_t)(gt - a)); if (!b) return; size_t n = (size_t)(b - a); if (n >= cap) n = cap - 1; memcpy(out, a, n); out[n] = 0; return; } }
 static void unent(char *s, size_t cap) { /* &amp; &lt; &gt; &quot; &apos; &#n; &#xn; (and CDATA's brackets) */
   char *r = s, *w = s; if (!strncmp(r, "<![CDATA[", 9)) { r += 9; char *e = strstr(r, "]]>"); if (e) *e = 0; }
@@ -207,46 +209,122 @@ static int xml_sink(const unsigned char *p, size_t n, void *ud) {
   return 1; }
 static int prog_cmp(const void *a, const void *b) { const Prog *x = a, *y = b; if (x->ch != y->ch) return x->ch < y->ch ? -1 : 1; return x->start < y->start ? -1 : x->start > y->start; }
 /* the guides of every source that is on: each one's own address (Xtream: xmltv.php; M3U: the list's url-tvg, or the one given) */
+static void pg_finish(Set *s);
 static void fetch_guides(Set *s, const Src *list, int n, char guides[][1024]) {
   index_build(s); if (!s->nch) return;
   KMap byKey = { 0 }, byName = { 0 }; char nn[200];
   for (int f = 0; f < s->nch; f++) { const Grp *g = &s->g[s->chG[f]]; int k = s->chK[f]; if (g->ekey[k]) km_add(&byKey, g->ekey[k], f); norm_name(g->ch[k].name, nn, sizeof nn); km_add(&byName, nn, f); }
   long long now = (long long)time(NULL);
   for (int i = 0; i < n; i++) { if (!list[i].on || !guides[i][0]) continue;
-    Xml *x = calloc(1, sizeof *x); if (!x) break; x->s = s; x->byKey = &byKey; x->byName = &byName; x->from = now - 2 * 3600; x->to = now + 16 * 3600;
+    Xml *x = calloc(1, sizeof *x); if (!x) break; x->s = s; x->byKey = &byKey; x->byName = &byName; x->from = now - 2 * 3600; x->to = now + 36 * 3600; /* (a day and a half: it lasts until the next day's fetch) */
     int code = net_stream_sync(guides[i], 240000, xml_sink, x); if (x->zok) inflateEnd(&x->z);
     fprintf(stderr, "[iptv] guide for %s: HTTP %d, %d programmes\n", list[i].name, code, x->found);
     pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) S[k].guide = x->found; pthread_mutex_unlock(&SM);
     km_free(&x->xmap); free(x->b); free(x); }
-  km_free(&byKey); km_free(&byName);
+  km_free(&byKey); km_free(&byName); pg_finish(s); }
+static void pg_finish(Set *s) { /* the programmes sorted by channel and start, each once, and where each channel's begin */
+  free(s->pgFrom); s->pgFrom = NULL;
   if (s->npg) qsort(s->pg, (size_t)s->npg, sizeof(Prog), prog_cmp);
   { int w = 0; for (int r = 0; r < s->npg; r++) if (!w || s->pg[r].ch != s->pg[w - 1].ch || s->pg[r].start != s->pg[w - 1].start) s->pg[w++] = s->pg[r]; s->npg = w; } /* (the same programme twice: once) */
   s->pgFrom = malloc(sizeof(int) * (size_t)(s->nch + 1)); if (!s->pgFrom) return; int r = 0; for (int f = 0; f <= s->nch; f++) { while (r < s->npg && s->pg[r].ch < f) r++; s->pgFrom[f] = r; } }
 
-/* ---- the worker: every source that is on, again while changes keep coming ---- */
+/* ==== the lists kept in files (the app's own folder, iptv/): each list's channels and guide as gzip'd text (read whole
+   at the start: the channels show at once, without the network), its films and series as a .tsv (read only when a
+   title is opened, never kept in memory). They are fetched again once a day from 6 AM (or at the first start after),
+   with Update now, when a list is added or turned on with nothing kept, and never otherwise ==== */
+static void cdir(char *out, size_t cap) { snprintf(out, cap, "%s/iptv", store_data_dir()); }
+static void cpath(char *out, size_t cap, const char *id, const char *ext) { char d[1100]; cdir(d, sizeof d); snprintf(out, cap, "%s/%s.%s", d, id, ext); }
+static void field(char *d, size_t cap, const char *s) { size_t o = 0; for (; s && *s && o + 1 < cap; s++) d[o++] = *s == '\t' || *s == '\n' || *s == '\r' ? ' ' : *s; d[o] = 0; }
+static long long last_daily(void) { time_t now = time(NULL); struct tm lt; localtime_r(&now, &lt); lt.tm_hour = DAILY_HOUR; lt.tm_min = lt.tm_sec = 0; lt.tm_isdst = -1; time_t b = mktime(&lt); if (b > now) b -= 86400; return (long long)b; }
+static void mkdirs(void) { char d[1100]; cdir(d, sizeof d); mkdir(d, 0700); }
+/* a list's channels: "H at err count guide" then "C group id name logo url guideKey" (the group as the list names it) */
+static void save_channels(const Src *src, const Set *t, const char *guideUrl, long long at) {
+  mkdirs(); char fp[1200], tp[1210]; cpath(fp, sizeof fp, src->id, "ch.gz"); snprintf(tp, sizeof tp, "%s.tmp", fp);
+  gzFile f = gzopen(tp, "wb6"); if (!f) return; char line[6000], a[6][2100];
+  field(a[0], sizeof a[0], guideUrl); snprintf(line, sizeof line, "H\t%lld\t0\t%d\t%s\n", at, t->total, a[0]); gzputs(f, line);
+  for (int g = 0; g < t->ng; g++) for (int k = 0; k < t->g[g].n; k++) { const LiveCh *c = &t->g[g].ch[k];
+    field(a[0], sizeof a[0], t->g[g].title); field(a[1], sizeof a[1], c->id); field(a[2], sizeof a[2], c->name); field(a[3], sizeof a[3], c->logo); field(a[4], sizeof a[4], t->g[g].url[k]); field(a[5], sizeof a[5], t->g[g].ekey[k] ? t->g[g].ekey[k] : "");
+    snprintf(line, sizeof line, "C\t%s\t%s\t%s\t%s\t%s\t%s\n", a[0], a[1], a[2], a[3], a[4], a[5]); gzputs(f, line); }
+  if (gzclose(f) == Z_OK) rename(tp, fp); else remove(tp); }
+static int split_tabs(char *l, char **f, int max) { int n = 0; size_t L = strlen(l); while (L && (l[L - 1] == '\n' || l[L - 1] == '\r')) l[--L] = 0; f[n++] = l; for (char *p = l; *p && n < max; p++) if (*p == '\t') { *p = 0; f[n++] = p + 1; } return n; }
+static int load_channels(const Src *src, Set *out, int multi, long long *at, char *guide, size_t gcap) {
+  char fp[1200]; cpath(fp, sizeof fp, src->id, "ch.gz"); gzFile f = gzopen(fp, "rb"); if (!f) return -1; gzbuffer(f, 65536);
+  static __thread char line[8192]; int n = 0, last = -1; char *F[8];
+  while (gzgets(f, line, sizeof line)) { int k = split_tabs(line, F, 8);
+    if (F[0][0] == 'H' && k >= 5) { if (at) *at = atoll(F[1]); if (guide) copy(guide, gcap, F[4]); }
+    else if (F[0][0] == 'C' && k >= 7) { char gt[96]; group_title(gt, sizeof gt, src, F[1], multi); n += add_ch(out, &last, gt, F[2], F[3], F[4], F[5], F[6]); } }
+  gzclose(f); return n; }
+/* its guide: "P channelId start stop title" */
+static void save_epg(const Src *src, const Set *t) {
+  mkdirs(); char fp[1200], tp[1210]; cpath(fp, sizeof fp, src->id, "epg.gz"); snprintf(tp, sizeof tp, "%s.tmp", fp);
+  gzFile f = gzopen(tp, "wb6"); if (!f) return; char line[600], ti[200];
+  for (int r = 0; r < t->npg; r++) { const Prog *p = &t->pg[r]; if (p->ch < 0 || p->ch >= t->nch) continue; const LiveCh *c = &t->g[t->chG[p->ch]].ch[t->chK[p->ch]]; field(ti, sizeof ti, p->title);
+    snprintf(line, sizeof line, "P\t%s\t%lld\t%lld\t%s\n", c->id, p->start, p->stop, ti); gzputs(f, line); }
+  if (gzclose(f) == Z_OK) rename(tp, fp); else remove(tp); }
+static int load_epg(const Src *src, Set *set) { /* (set indexed) */
+  char fp[1200]; cpath(fp, sizeof fp, src->id, "epg.gz"); gzFile f = gzopen(fp, "rb"); if (!f) return 0; gzbuffer(f, 65536);
+  char line[700]; char *F[6]; int n = 0; long long from = (long long)time(NULL) - 2 * 3600;
+  while (gzgets(f, line, sizeof line)) { if (split_tabs(line, F, 6) < 5 || F[0][0] != 'P') continue; long long a = atoll(F[2]), b = atoll(F[3]); if (b < from) continue;
+    int ch = flat_of(set, F[1]); if (ch < 0) continue; if (set->npg >= 400000) break;
+    if (set->npg == set->pgcap) { int nc = set->pgcap ? set->pgcap * 2 : 4096; Prog *np = realloc(set->pg, sizeof(Prog) * (size_t)nc); if (!np) break; set->pg = np; set->pgcap = nc; }
+    Prog *p = &set->pg[set->npg++]; p->ch = ch; p->start = a; p->stop = b; copy(p->title, sizeof p->title, F[4]); n++; }
+  gzclose(f); return n; }
+static void drop_files(const char *id) { char fp[1200]; static const char *const EXT[] = { "ch.gz", "epg.gz", "vod.tsv" }; for (int i = 0; i < 3; i++) { cpath(fp, sizeof fp, id, EXT[i]); remove(fp); } }
+/* every list that is on, from its files: the channels (with their guide), handed to the main thread */
+static void from_disk(const Src *list, int n) {
+  Set out; memset(&out, 0, sizeof out); int on = 0; for (int i = 0; i < n; i++) on += list[i].on;
+  int cnt[MAXSRC] = { 0 }, gd[MAXSRC] = { 0 }; long long at[MAXSRC] = { 0 };
+  for (int i = 0; i < n; i++) if (list[i].on) { int c = load_channels(&list[i], &out, on > 1, &at[i], NULL, 0); cnt[i] = c < 0 ? -1 : c; }
+  index_build(&out); for (int i = 0; i < n; i++) if (list[i].on && cnt[i] > 0) gd[i] = load_epg(&list[i], &out); pg_finish(&out);
+  pthread_mutex_lock(&SM);
+  for (int i = 0; i < n; i++) for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id) && cnt[i] >= 0) { S[k].n = cnt[i]; S[k].guide = gd[i]; if (at[i] > S[k].at) S[k].at = at[i]; }
+  if (pendReady) set_free(&pend); pend = out; pendReady = 1; pthread_mutex_unlock(&SM);
+  fprintf(stderr, "[iptv] from the kept files: %d channels, %d programmes\n", out.total, out.npg); }
+
+/* ---- the worker: the files first (at once), then what must be fetched (mode 1: lists due or new; 2: every list) ---- */
+static int wantMode;
 static void *worker(void *arg) {
-  (void)arg;
+  (void)arg; plat_thread_background(10);
   for (;;) {
-    Src list[MAXSRC]; pthread_mutex_lock(&SM); int n = nS, on = 0; memcpy(list, S, sizeof(Src) * (size_t)n); for (int i = 0; i < nS; i++) { S[i].busy = S[i].on; on += S[i].on; } want = 0; pthread_mutex_unlock(&SM);
-    Set out; memset(&out, 0, sizeof out); static char guides[MAXSRC][1024];
-    for (int i = 0; i < n; i++) { guides[i][0] = 0; if (!list[i].on) continue; int before = out.total; int xt = !strcmp(list[i].kind, "xtream");
-      int err = xt ? fetch_xtream(&list[i], &out, on > 1) : fetch_m3u(&list[i], &out, on > 1, guides[i], sizeof guides[i]);
-      if (list[i].epg[0]) snprintf(guides[i], sizeof guides[i], "%s", list[i].epg); /* (one given by hand: it wins) */
-      else if (xt && !err) { char base[1024], ue[400], pe[400]; xt_base(list[i].url, base, sizeof base); enc(list[i].user, ue, sizeof ue); enc(list[i].pass, pe, sizeof pe); snprintf(guides[i], sizeof guides[i], "%s/xmltv.php?username=%s&password=%s", base, ue, pe); }
-      pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) { S[k].n = out.total - before; S[k].err = err; S[k].busy = 0; } pthread_mutex_unlock(&SM); }
-    fetch_vod(list, n); /* (Xtream's films and series: the local addon's; before the guides, which can take minutes) */
-    { int on2 = 0; for (int i = 0; i < n; i++) on2 += list[i].on; if (on2 && out.total) fetch_guides(&out, list, n, guides); else index_build(&out); } /* (the channels first, then their guide) */
-    pthread_mutex_lock(&SM); if (pendReady) set_free(&pend); pend = out; pendReady = 1; int again = want; if (!again) running = 0; pthread_mutex_unlock(&SM);
+    Src list[MAXSRC]; pthread_mutex_lock(&SM); int n = nS, mode = wantMode; wantMode = 0; want = 0; memcpy(list, S, sizeof(Src) * (size_t)n); pthread_mutex_unlock(&SM);
+    from_disk(list, n); vod_from_disk(list, n); /* (the channels show now; the films and series are found from now) */
+    long long due = last_daily(), now = (long long)time(NULL); int go[MAXSRC] = { 0 }, ngo = 0;
+    for (int i = 0; i < n; i++) if (list[i].on && (mode == 2 || (mode == 1 && list[i].at < due && now - list[i].tried > 1800))) { go[i] = 1; ngo++; }
+    if (ngo) {
+      fprintf(stderr, "[iptv] fetching %d list(s)%s\n", ngo, mode == 2 ? " (Update now)" : "");
+      pthread_mutex_lock(&SM); for (int i = 0; i < n; i++) if (go[i]) for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) { S[k].busy = 1; S[k].tried = now; } pthread_mutex_unlock(&SM);
+      static char guides[MAXSRC][1024]; int got[MAXSRC] = { 0 }, vodOk[MAXSRC] = { 0 };
+      /* 1. the channels of each (kept as they come; a list that fails keeps its last files) */
+      for (int i = 0; i < n; i++) { if (!go[i]) continue; guides[i][0] = 0; Set t; memset(&t, 0, sizeof t); int xt = !strcmp(list[i].kind, "xtream");
+        int err = xt ? fetch_xtream(&list[i], &t, 0) : fetch_m3u(&list[i], &t, 0, guides[i], sizeof guides[i]);
+        if (list[i].epg[0]) snprintf(guides[i], sizeof guides[i], "%s", list[i].epg); /* (one given by hand: it wins) */
+        else if (xt && !err) { char base[1024], ue[400], pe[400]; xt_base(list[i].url, base, sizeof base); enc(list[i].user, ue, sizeof ue); enc(list[i].pass, pe, sizeof pe); snprintf(guides[i], sizeof guides[i], "%s/xmltv.php?username=%s&password=%s", base, ue, pe); }
+        if (t.total) { save_channels(&list[i], &t, guides[i], now); got[i] = 1; }
+        vodOk[i] = xt && (err == 0 || err == 3); /* (an account without live channels can still have films and series) */
+        pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) { S[k].err = err; if (t.total) { S[k].n = t.total; S[k].at = now; } S[k].busy = 0; } pthread_mutex_unlock(&SM);
+        set_free(&t); }
+      from_disk(list, n); /* (the new channels show now, before their guides and films) */
+      /* 2. their guides */
+      for (int i = 0; i < n; i++) { if (!got[i] || !guides[i][0]) continue; Set t; memset(&t, 0, sizeof t); if (load_channels(&list[i], &t, 0, NULL, NULL, 0) > 0) { fetch_guides(&t, &list[i], 1, &guides[i]); save_epg(&list[i], &t); } set_free(&t); }
+      from_disk(list, n);
+      /* 3. the films and series of the Xtream accounts */
+      for (int i = 0; i < n; i++) if (vodOk[i] && fetch_vod_one(&list[i])) { pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) S[k].at = now; pthread_mutex_unlock(&SM); }
+      vod_from_disk(list, n); }
+    pthread_mutex_lock(&SM); int again = want; if (!again) running = 0; pthread_mutex_unlock(&SM);
     if (!again) return NULL; }
 }
+/* 0: only when a list is due (the daily fetch); 1: the lists due or new, and the files read again (a list added, turned
+   on or off, removed); 2: every list fetched now (Update now) */
 void iptv_refresh(int force) {
-  double now = app_now(); pthread_mutex_lock(&SM);
+  pthread_mutex_lock(&SM);
+  if (!force) { long long due = last_daily(), now = (long long)time(NULL); int any = 0; for (int i = 0; i < nS; i++) if (S[i].on && S[i].at < due && now - S[i].tried > 1800) any = 1; if (!any) { pthread_mutex_unlock(&SM); return; } force = 1; }
+  if (force > wantMode) wantMode = force;
   if (running) { want = 1; pthread_mutex_unlock(&SM); return; }
-  if (!force && now - lastAt < EVERY) { pthread_mutex_unlock(&SM); return; }
-  lastAt = now; int on = 0; for (int i = 0; i < nS; i++) on += S[i].on;
-  if (!on) { if (pendReady) set_free(&pend); memset(&pend, 0, sizeof pend); pendReady = cur.total > 0 || cur.ng > 0; pthread_mutex_unlock(&SM); return; } /* (none on: their channels go) */
   running = 1; pthread_mutex_unlock(&SM);
   pthread_t t; if (pthread_create(&t, NULL, worker, NULL)) { pthread_mutex_lock(&SM); running = 0; pthread_mutex_unlock(&SM); } else pthread_detach(t); }
+void iptv_update_now(void) { iptv_refresh(2); }
+long long iptv_updated_at(void) { long long a = 0; pthread_mutex_lock(&SM); for (int i = 0; i < nS; i++) if (S[i].on && (!a || S[i].at < a)) a = S[i].at; pthread_mutex_unlock(&SM); return a; } /* (the oldest of the lists on) */
+int iptv_updating(void) { pthread_mutex_lock(&SM); int r = running; pthread_mutex_unlock(&SM); return r; }
 
 /* ---- kept on this device ---- */
 static void load(void) {
@@ -320,7 +398,7 @@ int iptv_count(void) { pthread_mutex_lock(&SM); int n = nS; pthread_mutex_unlock
 char *iptv_list_json(void) {
   cJSON *a = cJSON_CreateArray(); pthread_mutex_lock(&SM);
   for (int i = 0; i < nS; i++) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "id", S[i].id); cJSON_AddStringToObject(o, "name", S[i].name); cJSON_AddStringToObject(o, "kind", S[i].kind);
-    cJSON_AddNumberToObject(o, "on", S[i].on); cJSON_AddNumberToObject(o, "n", S[i].n); cJSON_AddNumberToObject(o, "err", S[i].err); cJSON_AddNumberToObject(o, "guide", S[i].guide); cJSON_AddNumberToObject(o, "busy", S[i].busy || (running && S[i].on && !S[i].n && !S[i].err)); cJSON_AddItemToArray(a, o); }
+    cJSON_AddNumberToObject(o, "on", S[i].on); cJSON_AddNumberToObject(o, "n", S[i].n); cJSON_AddNumberToObject(o, "err", S[i].err); cJSON_AddNumberToObject(o, "guide", S[i].guide); cJSON_AddNumberToObject(o, "at", (double)S[i].at); cJSON_AddNumberToObject(o, "busy", S[i].busy || (running && S[i].on && !S[i].n && !S[i].err)); cJSON_AddItemToArray(a, o); }
   pthread_mutex_unlock(&SM); char *s = cJSON_PrintUnformatted(a); cJSON_Delete(a); return s; }
 static void host_of(const char *url, char *out, size_t cap) { const char *h = strstr(url, "://"); h = h ? h + 3 : url; size_t n = strcspn(h, "/:?"); if (n >= cap) n = cap - 1; memcpy(out, h, n); out[n] = 0; }
 int iptv_add(const char *kind, const char *name, const char *url, const char *user, const char *pass, const char *epg) {
@@ -332,7 +410,7 @@ int iptv_add(const char *kind, const char *name, const char *url, const char *us
   snprintf(s.id, sizeof s.id, "%08x", fnv(s.user, fnv(s.url, fnv(s.kind, 2166136261u)))); s.on = 1;
   pthread_mutex_lock(&SM); int ok = nS < MAXSRC; for (int i = 0; ok && i < nS; i++) if (!strcmp(S[i].id, s.id)) ok = 0;
   if (ok) { S[nS++] = s; dirty = 1; } pthread_mutex_unlock(&SM); return ok; }
-int iptv_remove(const char *id) { pthread_mutex_lock(&SM); int ok = 0; for (int i = 0; i < nS; i++) if (!strcmp(S[i].id, id)) { memmove(S + i, S + i + 1, sizeof(Src) * (size_t)(nS - i - 1)); nS--; ok = dirty = 1; break; } pthread_mutex_unlock(&SM); return ok; }
+int iptv_remove(const char *id) { pthread_mutex_lock(&SM); int ok = 0; for (int i = 0; i < nS; i++) if (!strcmp(S[i].id, id)) { memmove(S + i, S + i + 1, sizeof(Src) * (size_t)(nS - i - 1)); nS--; ok = dirty = 1; break; } pthread_mutex_unlock(&SM); if (ok) drop_files(id); return ok; }
 int iptv_toggle(const char *id) { pthread_mutex_lock(&SM); int ok = 0; for (int i = 0; i < nS; i++) if (!strcmp(S[i].id, id)) { S[i].on = !S[i].on; ok = dirty = 1; break; } pthread_mutex_unlock(&SM); return ok; }
 
 /* ==== Films and series of the Xtream accounts (VOD), as sources of the titles you open ====
@@ -341,11 +419,10 @@ int iptv_toggle(const char *id) { pthread_mutex_lock(&SM); int ok = 0; for (int 
    server (core/httpd.c, "/iptv/addon/stream/..."), as from any addon: the account's films or series that are that
    title (the same TMDB id, else the same name and year, in any of its names) answer with their addresses. The addon
    lives in this device's addon list only (core/stremio.c: sb_addons_put_local), never in the account's. */
-typedef struct { int id, year, tmdb; long long added; char name[120], key[120], ext[8]; } VItem;
-typedef struct { char id[12], name[64], base[1024], user[128], pass[128]; VItem *mv; int nmv; VItem *sv; int nsv; } VSrc;
+typedef struct { char id[12], name[64], base[1024], user[128], pass[128]; int nmv, nsv; } VSrc; /* (its titles: in its .tsv file) */
 static pthread_mutex_t VM = PTHREAD_MUTEX_INITIALIZER; static VSrc V[MAXSRC]; static int nV;
 static VSrc VN[MAXSRC]; static int nVN, vReady; /* (the worker's next set, taken in by the main thread) */
-static void vsrc_free(VSrc *v) { free(v->mv); free(v->sv); memset(v, 0, sizeof *v); }
+static void vsrc_free(VSrc *v) { memset(v, 0, sizeof *v); }
 static long long jnum(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); if (cJSON_IsNumber(v)) return (long long)v->valuedouble; if (cJSON_IsString(v) && v->valuestring) return atoll(v->valuestring); return 0; }
 /* a name as it is compared: small letters without accents, no year, no tags (4K, LAT, SUB...), no "ES |" before it */
 static int tag_word(const char *w) { static const char *const TAGS[] = { "4k", "uhd", "fhd", "hd", "sd", "1080p", "720p", "2160p", "hdr", "hdr10", "dv", "lat", "latino", "sub", "subs", "subtitulado", "subtitulada", "esp", "es", "en", "eng", "dual", "cam", "ts", "castellano", "multi", "hevc", "x265", "x264", "vose", "vo", "mx", "us", "spa", NULL };
@@ -379,32 +456,35 @@ static int split_sink(const unsigned char *p, size_t n, void *ud) {
     x->b[x->n++] = c;
     if (!x->depth) { x->b[x->n] = 0; cJSON *o = cJSON_Parse(x->b); if (o) { x->each(o, x->ud); cJSON_Delete(o); } x->n = 0; } }
   return 1; }
-typedef struct { VItem *v; int n, cap, series; } Items;
+/* each title a line of its list's .tsv: "m|s  id  tmdb  year  key  ext  name" (key: the name as it is compared) */
+typedef struct { FILE *f; int n, series; } Items;
 static void item_one(const cJSON *x, void *ud) {
   Items *I = ud; int series = I->series; int id = (int)jnum(x, series ? "series_id" : "stream_id"); if (id <= 0) return;
   const char *nm = js_str(x, "name", ""); if (!*nm) return;
-  if (I->n >= I->cap) { int nc = I->cap ? I->cap * 2 : 1024; if (nc > 400000) return; VItem *nv = realloc(I->v, sizeof(VItem) * (size_t)nc); if (!nv) return; I->v = nv; I->cap = nc; }
-  VItem *it = &I->v[I->n]; memset(it, 0, sizeof *it); it->id = id; copy(it->name, sizeof it->name, nm);
-  int y = 0; name_key(nm, it->key, sizeof it->key, &y); if (!it->key[0]) return;
-  { const char *rd = js_str(x, series ? "releaseDate" : "year", ""); int yy = atoi(rd); if (!(yy > 1900 && yy < 2100)) yy = atoi(js_str(x, "release_date", "")); if (yy > 1900 && yy < 2100) y = yy; } it->year = y;
-  it->tmdb = (int)jnum(x, "tmdb"); if (it->tmdb <= 0) it->tmdb = (int)jnum(x, "tmdb_id"); if (it->tmdb < 0) it->tmdb = 0;
-  it->added = jnum(x, series ? "last_modified" : "added");
-  copy(it->ext, sizeof it->ext, js_str(x, "container_extension", "mp4")); if (!it->ext[0]) copy(it->ext, sizeof it->ext, "mp4");
-  I->n++; }
-static int read_items(const char *base, const Src *s, const char *action, int series, VItem **out) {
+  char key[120]; int y = 0; name_key(nm, key, sizeof key, &y); if (!key[0]) return;
+  { const char *rd = js_str(x, series ? "releaseDate" : "year", ""); int yy = atoi(rd); if (!(yy > 1900 && yy < 2100)) yy = atoi(js_str(x, "release_date", "")); if (yy > 1900 && yy < 2100) y = yy; }
+  int tm = (int)jnum(x, "tmdb"); if (tm <= 0) tm = (int)jnum(x, "tmdb_id"); if (tm < 0) tm = 0;
+  char ext[8], fn[160]; copy(ext, sizeof ext, js_str(x, "container_extension", "mp4")); if (!ext[0]) copy(ext, sizeof ext, "mp4"); field(ext, sizeof ext, ext); field(fn, sizeof fn, nm);
+  fprintf(I->f, "%c\t%d\t%d\t%d\t%s\t%s\t%s\n", series ? 's' : 'm', id, tm, y, key, ext, fn); I->n++; }
+static int read_items(FILE *f, const char *base, const Src *s, const char *action, int series) {
   char url[2048], ue[400], pe[400]; enc(s->user, ue, sizeof ue); enc(s->pass, pe, sizeof pe); snprintf(url, sizeof url, "%s/player_api.php?username=%s&password=%s&action=%s", base, ue, pe, action);
-  Items I = { 0 }; I.series = series; Split x = { 0 }; x.each = item_one; x.ud = &I;
+  Items I = { 0 }; I.f = f; I.series = series; Split x = { 0 }; x.each = item_one; x.ud = &I;
   int code = net_stream_sync(url, 300000, split_sink, &x); free(x.b);
   fprintf(stderr, "[iptv] %s: %s HTTP %d, %d titles%s\n", s->name, action, code, I.n, x.bad ? " (an entry too big: stopped)" : "");
-  *out = I.v; return I.n; }
-static void fetch_vod(const Src *list, int n) { /* (the worker, after the channels) */
+  return code == 200 ? I.n : -1; }
+static int fetch_vod_one(const Src *s) { /* (the worker) its films and series to its .tsv (the last one kept when this fails): 1 fetched */
+  mkdirs(); char base[1024], fp[1200], tp[1210]; xt_base(s->url, base, sizeof base); cpath(fp, sizeof fp, s->id, "vod.tsv"); snprintf(tp, sizeof tp, "%s.tmp", fp);
+  FILE *f = fopen(tp, "w"); if (!f) return 0; setvbuf(f, NULL, _IOFBF, 1 << 16);
+  int m = read_items(f, base, s, "get_vod_streams", 0), se = read_items(f, base, s, "get_series", 1);
+  int ok = fclose(f) == 0 && m >= 0 && se >= 0 && m + se > 0; if (ok) rename(tp, fp); else remove(tp);
+  fprintf(stderr, "[iptv] %s: %d films, %d series%s\n", s->name, m, se, ok ? "" : " (the last kept)"); return ok; }
+static void vod_from_disk(const Src *list, int n) { /* (the worker) the accounts that have films or series kept: their counts */
   VSrc nv[MAXSRC]; int cnt = 0; memset(nv, 0, sizeof nv);
-  for (int i = 0; i < n && cnt < MAXSRC; i++) { const Src *s = &list[i]; if (!s->on || strcmp(s->kind, "xtream")) continue; VSrc *v = &nv[cnt];
-    copy(v->id, sizeof v->id, s->id); copy(v->name, sizeof v->name, s->name); xt_base(s->url, v->base, sizeof v->base); copy(v->user, sizeof v->user, s->user); copy(v->pass, sizeof v->pass, s->pass);
-    v->nmv = read_items(v->base, s, "get_vod_streams", 0, &v->mv); v->nsv = read_items(v->base, s, "get_series", 1, &v->sv);
-    fprintf(stderr, "[iptv] %s: %d films, %d series\n", s->name, v->nmv, v->nsv);
-    if (v->nmv || v->nsv) cnt++; else vsrc_free(v); }
-  pthread_mutex_lock(&VM); if (vReady) for (int i = 0; i < nVN; i++) vsrc_free(&VN[i]); memcpy(VN, nv, sizeof nv); nVN = cnt; vReady = 1; pthread_mutex_unlock(&VM); }
+  for (int i = 0; i < n && cnt < MAXSRC; i++) { const Src *s = &list[i]; if (!s->on || strcmp(s->kind, "xtream")) continue; char fp[1200]; cpath(fp, sizeof fp, s->id, "vod.tsv"); FILE *f = fopen(fp, "r"); if (!f) continue;
+    VSrc *v = &nv[cnt]; copy(v->id, sizeof v->id, s->id); copy(v->name, sizeof v->name, s->name); xt_base(s->url, v->base, sizeof v->base); copy(v->user, sizeof v->user, s->user); copy(v->pass, sizeof v->pass, s->pass);
+    char line[1024]; while (fgets(line, sizeof line, f)) { if (line[0] == 'm') v->nmv++; else if (line[0] == 's') v->nsv++; } fclose(f);
+    if (v->nmv || v->nsv) cnt++; }
+  pthread_mutex_lock(&VM); memcpy(VN, nv, sizeof nv); nVN = cnt; vReady = 1; pthread_mutex_unlock(&VM); }
 static void vod_take(void) { /* main thread: the new set in, the old one freed */
   pthread_mutex_lock(&VM); if (vReady) { for (int i = 0; i < nV; i++) vsrc_free(&V[i]); memcpy(V, VN, sizeof VN); nV = nVN; nVN = 0; memset(VN, 0, sizeof VN); vReady = 0; vgen++; } pthread_mutex_unlock(&VM); }
 unsigned iptv_vod_gen(void) { return vgen; }
@@ -426,16 +506,20 @@ static cJSON *info_get(const char *base, const char *user, const char *pass, int
   char act[64]; snprintf(act, sizeof act, "get_series_info&series_id=%d", id); int code;
   cJSON *j = xt_get(base, user, pass, act, 16u << 20, &code); if (!cJSON_IsObject(j)) { cJSON_Delete(j); return NULL; }
   pthread_mutex_lock(&VM); Info *c = &IC[icNext++ % 24]; cJSON_Delete(c->j); copy(c->key, sizeof c->key, key); c->j = cJSON_Duplicate(j, 1); pthread_mutex_unlock(&VM); return j; }
-typedef struct { int src, idx; } Hit;
-static int title_hits(int series, const TmdbTitles *tt, Hit *out, int max) { /* (VM held) */
+typedef struct { char base[1024], user[128], pass[128], src[64], name[120], ext[8]; int id; } Cand;
+static int title_hits(int series, const TmdbTitles *tt, Cand *out, int max) { /* each account's .tsv read through: the same TMDB id first, then the same name and year */
   char keys[6][160]; int nk = 0; for (int i = 0; i < tt->nnames && nk < 6; i++) { name_key(tt->name[i], keys[nk], sizeof keys[nk], NULL); if (!keys[nk][0]) continue; int dup = 0; for (int k = 0; k < nk; k++) if (!strcmp(keys[k], keys[nk])) dup = 1; if (!dup) nk++; }
-  int n = 0;
-  for (int pass = 0; pass < 2; pass++) /* the same TMDB id first, then the same name and year */
-    for (int s = 0; s < nV; s++) { const VItem *it = series ? V[s].sv : V[s].mv; int cnt = series ? V[s].nsv : V[s].nmv;
-      for (int i = 0; i < cnt && n < max; i++) { int ok = 0;
-        if (pass == 0) ok = tt->tmdb && it[i].tmdb == tt->tmdb;
-        else if (!it[i].tmdb || it[i].tmdb == tt->tmdb) { for (int k = 0; k < nk && !ok; k++) ok = !strcmp(it[i].key, keys[k]); if (ok && it[i].year && tt->year && abs(it[i].year - tt->year) > 1) ok = 0; }
-        if (!ok) continue; int dup = 0; for (int k = 0; k < n; k++) if (out[k].src == s && out[k].idx == i) dup = 1; if (!dup) { out[n].src = s; out[n].idx = i; n++; } } }
+  VSrc vs[MAXSRC]; int nv; pthread_mutex_lock(&VM); nv = nV; memcpy(vs, V, sizeof(VSrc) * (size_t)nv); pthread_mutex_unlock(&VM);
+  int n = 0, byName = 0; Cand nameHits[8];
+  for (int s = 0; s < nv; s++) { char fp[1200]; cpath(fp, sizeof fp, vs[s].id, "vod.tsv"); FILE *f = fopen(fp, "r"); if (!f) continue; setvbuf(f, NULL, _IOFBF, 1 << 16);
+    char line[1024]; char *F[8]; char kind = series ? 's' : 'm';
+    while (fgets(line, sizeof line, f)) { if (line[0] != kind) continue; if (split_tabs(line, F, 8) < 7) continue;
+      int id = atoi(F[1]), tm = atoi(F[2]), y = atoi(F[3]); int hit = 0, exact = tt->tmdb && tm == tt->tmdb;
+      if (!exact && (!tm || tm == tt->tmdb)) { for (int k = 0; k < nk && !hit; k++) hit = !strcmp(F[4], keys[k]); if (hit && y && tt->year && abs(y - tt->year) > 1) hit = 0; }
+      if (!exact && !hit) continue; Cand *c = exact ? (n < max ? &out[n++] : NULL) : (byName < 8 ? &nameHits[byName++] : NULL); if (!c) continue;
+      copy(c->base, sizeof c->base, vs[s].base); copy(c->user, sizeof c->user, vs[s].user); copy(c->pass, sizeof c->pass, vs[s].pass); copy(c->src, sizeof c->src, vs[s].name); copy(c->name, sizeof c->name, F[6]); copy(c->ext, sizeof c->ext, F[5]); c->id = id; }
+    fclose(f); }
+  for (int i = 0; i < byName && n < max; i++) { int dup = 0; for (int k = 0; k < n; k++) if (out[k].id == nameHits[i].id && !strcmp(out[k].base, nameHits[i].base)) dup = 1; if (!dup) out[n++] = nameHits[i]; }
   return n; }
 static void add_stream(cJSON *sa, const char *base, const char *user, const char *pass, int series, int id, const char *ext, const char *src, const char *name) {
   char ue[400], pe[400], url[2048]; enc(user, ue, sizeof ue); enc(pass, pe, sizeof pe); snprintf(url, sizeof url, "%s/%s/%s/%s/%d.%s", base, series ? "series" : "movie", ue, pe, id, ext);
@@ -447,17 +531,14 @@ static cJSON *streams(const char *type, const char *id) {
   if (series && (se < 0 || ep < 0)) return o;
   if (!iptv_vod_any()) return o;
   TmdbTitles tt; if (!tmdbcat_titles(type, imdb, &tt)) return o;
-  Hit h[8]; typedef struct { char base[1024], user[128], pass[128], src[64], name[120], ext[8]; int id; } Cand; Cand c[8]; int n;
-  pthread_mutex_lock(&VM); n = title_hits(series, &tt, h, 8);
-  for (int i = 0; i < n; i++) { const VSrc *v = &V[h[i].src]; const VItem *it = series ? &v->sv[h[i].idx] : &v->mv[h[i].idx]; copy(c[i].base, sizeof c[i].base, v->base); copy(c[i].user, sizeof c[i].user, v->user); copy(c[i].pass, sizeof c[i].pass, v->pass); copy(c[i].src, sizeof c[i].src, v->name); copy(c[i].name, sizeof c[i].name, it->name); copy(c[i].ext, sizeof c[i].ext, it->ext); c[i].id = it->id; }
-  pthread_mutex_unlock(&VM);
+  Cand *c = calloc(8, sizeof(Cand)); if (!c) return o; int n = title_hits(series, &tt, c, 8);
   for (int i = 0; i < n; i++) {
     if (!series) { add_stream(sa, c[i].base, c[i].user, c[i].pass, 0, c[i].id, c[i].ext, c[i].src, c[i].name); continue; }
     cJSON *j = info_get(c[i].base, c[i].user, c[i].pass, c[i].id); const cJSON *eps = js_obj(j, "episodes"), *sn, *e; int done = 0;
     if (eps) cJSON_ArrayForEach(sn, eps) { if (done) break; cJSON_ArrayForEach(e, sn) { int es = (int)jnum(e, "season"); if (es <= 0) es = atoi(sn->string ? sn->string : "0");
         if (es == se && (int)jnum(e, "episode_num") == ep) { int eid = (int)jnum(e, "id"); const char *ex = js_str(e, "container_extension", "mp4"); if (eid > 0) { char nm[200]; snprintf(nm, sizeof nm, "%s \xc2\xb7 T%d E%d", c[i].name, se, ep); add_stream(sa, c[i].base, c[i].user, c[i].pass, 1, eid, *ex ? ex : "mp4", c[i].src, nm); } done = 1; break; } } }
     cJSON_Delete(j); }
-  fprintf(stderr, "[iptv] sources for a title: %d match(es), %d stream(s)\n", n, cJSON_GetArraySize(sa));
+  free(c); fprintf(stderr, "[iptv] sources for a title: %d match(es), %d stream(s)\n", n, cJSON_GetArraySize(sa));
   return o; }
 /* path: after "/iptv/addon": /manifest.json, /stream/<type>/<id>.json */
 char *iptv_addon_http(const char *path) {

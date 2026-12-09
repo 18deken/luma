@@ -53,5 +53,10 @@
  "The account was not accepted": "Das Konto wurde nicht akzeptiert",
  "IPTV lists": "IPTV-Listen",
  "Lists": "Listen",
- "M3U lists and Xtream accounts in Live TV": "M3U-Listen und Xtream-Konten im Live-TV"
+ "M3U lists and Xtream accounts in Live TV": "M3U-Listen und Xtream-Konten im Live-TV",
+ "Update now": "Jetzt aktualisieren",
+ "Updating…": "Wird aktualisiert…",
+ "Updating the lists…": "Listen werden aktualisiert…",
+ "Every day at 6 AM": "Täglich um 6 Uhr",
+ "Updated {when}. Every day at 6 AM": "Aktualisiert am {when}. Täglich um 6 Uhr"
 }

@@ -1,3 +1,4 @@
+#include <time.h>
 /* Settings: the account, the addons, how films play, subtitles, audio, the look, the language, and About
    (version, updates, what's new, the log code). The same keys the TV changes, so an account's phone and TV agree
    where the setting is the account's; the rest is this phone's. */
@@ -553,6 +554,9 @@ static void ip_pick(int i) { const cJSON *s = cJSON_GetArrayItem(ip_list(), IP.s
 static void ip_row(int i, int b) { (void)b; const cJSON *s = cJSON_GetArrayItem(ip_list(), i); if (!s) return; IP.sel = i; ip_kb_off();
   const char *L[3] = { js_bool(s, "on", 1) ? T("Turn off") : T("Turn on"), T("Remove"), T("Cancel") }; choices_open(js_str(s, "name", ""), L, 3, -1, ip_pick); }
 static void ip_switch(int i, int b) { (void)b; const cJSON *s = cJSON_GetArrayItem(ip_list(), i); if (!s) return; iptv_toggle(js_str(s, "id", "")); IP.listAt = 0; pplat_haptic_k(HK_PICK, 0.8f); }
+static void ip_update(int a, int b) { (void)a; (void)b; if (iptv_updating()) return; iptv_update_now(); IP.listAt = 0; pplat_haptic_k(HK_PICK, 0.8f); toast(T("Updating the lists\xe2\x80\xa6"), 2000, NULL); }
+static const char *ip_when(char *buf, size_t cap) { if (iptv_updating()) return T("Updating\xe2\x80\xa6"); long long at = iptv_updated_at(); if (at <= 0) return T("Every day at 6 AM");
+  time_t t = (time_t)at; struct tm lt; localtime_r(&t, &lt); char w[32]; strftime(w, sizeof w, "%d/%m %H:%M", &lt); snprintf(buf, cap, "%s", T1("Updated {when}. Every day at 6 AM", "when", w)); return buf; }
 static void ip_send(int a, int b) { (void)a; (void)b; int r = cast_send_iptv(); toast(r > 0 ? T("Sent. The TV is loading them.") : T("No TV linked. Connect to your TV with Cast and try again."), 3200, NULL); }
 static void ip_add(int a, int b) { (void)a; (void)b; const char *kind = IP.kind ? "xtream" : "m3u"; char *u = IP.url; while (*u == ' ') u++;
   if (!*u) { toast(IP.kind ? T("Enter the server address") : T("Enter the list address"), 2400, NULL); return; }
@@ -583,7 +587,8 @@ static float iptv_page(float y) {
     cJSON_ArrayForEach(s, l) { char st[200]; rowSubOk = 1; rres = 140; row_base(y, NULL, 0, js_str(s, "name", "?"), ip_status(s, st, sizeof st), RH); hit_act(gx, y, gw - 150, RH, ip_row, i, 0);
       switch_draw(gx + gw - 26 - 82, y + RH / 2 - 23, js_bool(s, "on", 1)); hit_act(gx + gw - 150, y, 150, RH, ip_switch, i, 0); y += RH; i++; }
     y = grp_end();
-    grp(y, 1); rowSubOk = 1; act_row(y, "ph_cast", TINT_BLUE, T("Send the lists to the TV"), T("To a Luma TV on the same Wi-Fi, connected with Cast"), ip_send, 0); y = grp_end(); }
+    grp(y, 2); { char wb[160]; rowSubOk = 1; act_row(y, "st_update", TINT_GREEN, T("Update now"), ip_when(wb, sizeof wb), ip_update, 0); y += RH; }
+    rowSubOk = 1; act_row(y, "ph_cast", TINT_BLUE, T("Send the lists to the TV"), T("To a Luma TV on the same Wi-Fi, connected with Cast"), ip_send, 0); y = grp_end(); }
   else y += 20 + 34 * text_draw_wrapped(T("No lists yet."), PAD + 12, y, SB_W - 2 * PAD - 24, 2, F_BODY, 500, TXT2, 0, ALIGN_START, 34);
   y = soft_hint(y, 1, T("Live channels show up in Live TV. The films and series of an Xtream account show up as a source when you open a title."), 3);
   return y; }

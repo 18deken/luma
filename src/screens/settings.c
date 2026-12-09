@@ -106,7 +106,7 @@ static int lookList, openLookList; /* Appearance as the plain list (else two row
 #define NCAT 13
 #define MAXROWS 48
 static Setting profS[PROF_MAX + 2]; /* Profiles: each one (its editor), Add, Ask at start (screens/whos.c) */
-static Setting iptvS[2 + 2 * 12]; /* Luma: the IPTV lists: Add (M3U, Xtream), then each list's switch and its Remove */
+static Setting iptvS[3 + 2 * 12]; /* Luma: the IPTV lists: Add (M3U, Xtream), then each list's switch and its Remove */
 static Setting lookAcc, lookB[4], playBase[17], playS[13], audS[6], lookS[10], langS[44], langOpt, keyS[4], traktS[6], addonS[40], acctS[1], supS[10];
 static Cat cats[NCAT]; static int ncat;
 static int cat_of(const Setting *opts) { for (int i = 0; i < ncat; i++) if (cats[i].opts == opts) return i; return -1; } /* a page by its rows (its place moves as pages come and go) */ /* (Keys leaves when this build carries every key) */
@@ -162,7 +162,9 @@ static int addon_opts(void) {
    list as a switch (on or off on this TV) with its state under it, and a way to remove it */
 static unsigned iptvSeen;
 static int iptv_opts(void) {
-  int n = 0; set_act(&iptvS[n++], "__iptvM3u", "Add an M3U list", "A link to an .m3u or .m3u8 list"); set_act(&iptvS[n++], "__iptvXt", "Add an Xtream Codes account", "Server, username and password");
+  int n = 0; set_act(&iptvS[n++], "__iptvM3u", "Add an M3U list", "A link to an .m3u or .m3u8 list");
+  { static char w[160]; long long at = iptv_updated_at(); if (iptv_updating()) snprintf(w, sizeof w, "%s", T("Updating\xe2\x80\xa6")); else if (at > 0) { time_t t = (time_t)at; struct tm lt; localtime_r(&t, &lt); char d[32]; strftime(d, sizeof d, "%d/%m %H:%M", &lt); snprintf(w, sizeof w, "%s", T1("Updated {when}. Every day at 6 AM", "when", d)); } else snprintf(w, sizeof w, "%s", T("Every day at 6 AM"));
+    if (iptv_count()) { set_act(&iptvS[n], "__iptvRefresh", "Update now", ""); snprintf(iptvS[n].ds, sizeof iptvS[n].ds, "%s", w); iptvS[n].raw = 0; n++; } } set_act(&iptvS[n++], "__iptvXt", "Add an Xtream Codes account", "Server, username and password");
   char *js = iptv_list_json(); cJSON *l = js ? cJSON_Parse(js) : NULL; free(js); const cJSON *x; unsigned h = 2166136261u; int k = 0;
   if (l) cJSON_ArrayForEach(x, l) { if (k++ >= 12) break; const char *id = js_str(x, "id", ""), *nm = js_str(x, "name", "?"); char key[64];
     snprintf(key, sizeof key, "__iptvOn:%s", id); Setting *s = &iptvS[n++]; set_s(s, key, nm, "", OO, 2, "true"); s->raw = 1;
@@ -174,7 +176,7 @@ static int iptv_opts(void) {
     snprintf(key, sizeof key, "__iptvDel:%s", id); Setting *d = &iptvS[n++]; char lb[96]; snprintf(lb, sizeof lb, "%s", T1("Remove {name}", "name", nm)); set_act(d, key, lb, ""); d->raw = 1;
     for (const char *p = ds; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; for (const char *p = id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; h ^= (unsigned)on; }
   cJSON_Delete(l); iptvSeen = h ^ (unsigned)n; return n; }
-static unsigned iptv_hash(void) { char *js = iptv_list_json(); unsigned h = 2166136261u; if (js) for (const char *p = js; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; free(js); return h; }
+static unsigned iptv_hash(void) { char *js = iptv_list_json(); unsigned h = 2166136261u; if (js) for (const char *p = js; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u; free(js); return h ^ (unsigned)iptv_updating(); }
 /* the user's own keys, added from the phone: TMDB (titles and descriptions in the app's language, its reviews) and
    Trakt (ratings, their spread, people's comments); Language points here */
 static int tmdbOn, traktOn;
@@ -620,6 +622,7 @@ static int key(int k) {
     if (op->action && !strncmp(op->k, "__lang:", 7)) { set_val(&langOpt, op->k + 7, 0); return 1; } /* a language: at once */
     if (op->action) { if (!strcmp(op->k, "__tmdb")) { qrcard_show_tmdb(on_tmdb_card, NULL); return 1; }
       if (!strcmp(op->k, "__iptvM3u") || !strcmp(op->k, "__iptvXt")) { iptvform_open(op->k[6] == 'X'); return 1; } /* Luma: typed here */
+      if (!strcmp(op->k, "__iptvRefresh")) { if (!iptv_updating()) { iptv_update_now(); toast(T("Updating the lists\xe2\x80\xa6"), 2000, NULL); } set_count(iptvS, iptv_opts()); S.dirty = 1; return 1; }
       if (!strncmp(op->k, "__iptvDel:", 10)) { iptv_remove(op->k + 10); toast(T("List removed"), 1800, NULL); set_count(iptvS, iptv_opts()); S.dirty = 1; return 1; }
       if (!strcmp(op->k, "__tmdbOff")) { tmdb_key_clear(); relang(); toast(T("Titles and descriptions in English"), 2000, NULL); return 1; }
       if (!strcmp(op->k, "__trakt")) { qrcard_show_trakt(on_trakt_card, NULL); return 1; }

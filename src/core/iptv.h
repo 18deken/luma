@@ -20,7 +20,10 @@ int  iptv_groups(void);                 /* groups of channels loaded, over every
 int  iptv_group(int g, const char **title, const LiveCh **ch); /* one of them: its channel count */
 int  iptv_is(const char *id);           /* a channel of ours ("iptv:...") */
 unsigned iptv_streams(const char *id, StreamPartCb part, StreamDoneCb done, void *ud); /* its stream, answered on the next frame */
-void iptv_refresh(int force);           /* fetch again (force: now; else when 6 hours have passed) */
+void iptv_refresh(int force);         /* 0: the daily fetch when due; 1: due or new lists; 2: every list now */
+void iptv_update_now(void);           /* Update now (Settings > IPTV lists) */
+long long iptv_updated_at(void);      /* when the lists on were fetched (the oldest; 0: never) */
+int  iptv_updating(void);             /* lists being read or fetched now */           /* fetch again (force: now; else when 6 hours have passed) */
 int  iptv_count(void);                  /* how many sources there are */
 
 /* the guide (XMLTV: Xtream's own, an M3U's url-tvg, or an address given with the list), main thread */
