@@ -34,5 +34,10 @@
  "Turn off": "Desactivar",
  "Next": "Después",
  "Guide address (XMLTV, optional)": "Dirección de la guía (XMLTV, opcional)",
- "with guide": "con guía"
+ "with guide": "con guía",
+ "Episode": "Episodio",
+ "Send the lists to the TV": "Mandar listas a la TV",
+ "Links this phone's lists to a Luma TV on the same Wi-Fi (connect to it first with Cast). Passwords travel over your home network only.": "Copia las listas de este celular a una TV con Luma en la misma red Wi‑Fi (conéctate antes con Cast). Las contraseñas solo viajan por tu red de casa.",
+ "Sent. The TV is loading them.": "Enviadas. La TV las está cargando.",
+ "No TV linked. Connect to your TV with Cast and try again.": "No hay TV conectada. Conéctate a tu TV con Cast e inténtalo de nuevo."
 }

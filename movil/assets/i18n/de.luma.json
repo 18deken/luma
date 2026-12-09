@@ -7,5 +7,10 @@
  "Open the sign-in page": "Anmeldeseite öffnen",
  "Sign in there with your Stremio account (Facebook, Apple, Google or email) and approve. Luma continues by itself.": "Melde dich dort mit deinem Stremio-Konto an (Facebook, Apple, Google oder E-Mail) und bestätige. Luma macht dann von selbst weiter.",
  "Or scan it with another phone or computer": "Oder scanne ihn mit einem anderen Handy oder Computer",
- "Use email and password": "E-Mail und Passwort verwenden"
+ "Use email and password": "E-Mail und Passwort verwenden",
+ "Episode": "Folge",
+ "Send the lists to the TV": "Listen an den Fernseher senden",
+ "Links this phone's lists to a Luma TV on the same Wi-Fi (connect to it first with Cast). Passwords travel over your home network only.": "Kopiert die Listen dieses Handys auf einen Fernseher mit Luma im selben WLAN (zuerst per Cast verbinden). Passwörter gehen nur über dein Heimnetz.",
+ "Sent. The TV is loading them.": "Gesendet. Der Fernseher lädt sie.",
+ "No TV linked. Connect to your TV with Cast and try again.": "Kein Fernseher verbunden. Verbinde dich per Cast und versuche es erneut."
 }

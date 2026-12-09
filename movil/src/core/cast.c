@@ -1,5 +1,6 @@
 /* Cast receiver (cast.h). Everything happens in cast_tick on the main thread over non-blocking sockets: the
    discovery answer, the WebSocket handshake and frames, pairing, the commands and the state sent back. */
+#include "core/iptv.h"
 #include "core/cast.h"
 #include "cJSON.h"
 #include <stdio.h>
@@ -159,6 +160,7 @@ static void on_msg(Client *c, const char *s) {
       /* (every setting the phone and the TV share, the language too; never one of this TV's own: its USB drive, Dolby Vision conversion) */
       const cJSON *pr = cJSON_GetObjectItemCaseSensitive(j, "prefs");
       for (int i = 0; i < (int)(sizeof K / sizeof *K); i++) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(pr, K[i]); if (cJSON_IsString(v) && strlen(v->valuestring) < 64 && H.pref) H.pref(K[i], v->valuestring); } }
+    else if (!strcmp(t, "iptv")) { const cJSON *l = cJSON_GetObjectItemCaseSensitive(j, "lists"); if (cJSON_IsArray(l)) iptv_import(l); } /* Luma: a phone's IPTV lists, added to this TV's */
     else if (!strcmp(t, "pswitch")) { if (H.pswitch && H.prof) H.pswitch(js(j, "id"), c->pname); } /* the phone switched person: the TV follows (whos_remote_switch) */
     else if (!strcmp(t, "profiles") || !strcmp(t, "plib") || !strcmp(t, "plibitems") || !strcmp(t, "pset") || !strcmp(t, "psetitems")) { /* profiles (core/profsync.c): what this TV answers, to this phone only */
       cJSON *out = H.prof ? H.prof(t, j) : NULL, *e; if (out) { cJSON_ArrayForEach(e, out) { char *x = cJSON_PrintUnformatted(e); if (x) { send_frame(c, 1, x, (int)strlen(x)); free(x); } } cJSON_Delete(out); } }

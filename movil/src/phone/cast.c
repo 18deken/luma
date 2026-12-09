@@ -5,6 +5,7 @@
    (SSAP, 3000/3001: the TV asks once to allow this phone, its key kept); a TV that is off is woken over Wi-Fi
    (Wake-on-LAN, when the TV allows it). TVs once connected are remembered (never their keys in the repo: in the
    app's own store). Everything stays on the local network. */
+#include "core/iptv.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1059,3 +1060,9 @@ void cast_init(void) { (void)forget_all_offline; live_remote_on = cast_connected
       if (getenv("SB_REMOTE_SCOPE")) { CX.scope = atoi(getenv("SB_REMOTE_SCOPE")); CX.pics = 1; } if (getenv("SB_REMOTE_AR")) CX.subAr = 1; if (getenv("SB_REMOTE_VIEW")) rmView = atoi(getenv("SB_REMOTE_VIEW")); CX.pw = getenv("SB_REMOTE_PW") ? atoi(getenv("SB_REMOTE_PW")) : -1; CX.pwT = 80; if (getenv("SB_REMOTE_SYNC")) { CX.canSync = 1; CX.syncing = 1; snprintf(CX.syncSt, sizeof CX.syncSt, "%s", getenv("SB_REMOTE_SYNC")); } } } /* (development: what the subtitles can take, Arabic ones, a tab of the remote open) */
 #endif
 }
+
+/* Luma: this phone's IPTV lists to the TV it is linked to (core/iptv.c, its lists page's "send to the TV"): main thread */
+int cast_send_iptv(void) {
+  pthread_mutex_lock(&mu); int ready = CX.st == CX_READY; pthread_mutex_unlock(&mu); if (!ready) return 0;
+  cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "t", "iptv"); cJSON_AddItemToObject(o, "lists", iptv_export());
+  char *s = cJSON_PrintUnformatted(o); cJSON_Delete(o); if (!s) return 0; cx_send(s); free(s); return 1; }

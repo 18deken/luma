@@ -14,6 +14,8 @@
 #include <time.h>
 #include <zlib.h>
 #include "core/i18n.h"
+#include "core/httpd.h"
+#include "core/stremio.h"
 
 #define MAXSRC 12
 #define MAXCHT 40000              /* channels kept over every source (a big Xtream account has 20 000 and more) */
@@ -28,6 +30,7 @@ typedef struct { Grp *g; int ng, cap, total;
   int nch, *chG, *chK, *hs, hcap;        /* every channel by one flat index, and its id -> that index */
   Prog *pg; int npg, pgcap, *pgFrom; } Set; /* the guide: programmes by channel, then by start; pgFrom[i]..pgFrom[i+1] are channel i's */
 
+static void fetch_vod(const Src *list, int n); static void vod_take(void); static void send_tick(void); static unsigned vgen;
 static pthread_mutex_t SM = PTHREAD_MUTEX_INITIALIZER;
 static Src S[MAXSRC]; static int nS, loaded, dirty, want, running, pendReady; static Set cur, pend; static unsigned gen = 1; static double lastAt = -1e9;
 
@@ -231,6 +234,7 @@ static void *worker(void *arg) {
       else if (xt && !err) { char base[1024], ue[400], pe[400]; xt_base(list[i].url, base, sizeof base); enc(list[i].user, ue, sizeof ue); enc(list[i].pass, pe, sizeof pe); snprintf(guides[i], sizeof guides[i], "%s/xmltv.php?username=%s&password=%s", base, ue, pe); }
       pthread_mutex_lock(&SM); for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) { S[k].n = out.total - before; S[k].err = err; S[k].busy = 0; } pthread_mutex_unlock(&SM); }
     { int on2 = 0; for (int i = 0; i < n; i++) on2 += list[i].on; if (on2 && out.total) fetch_guides(&out, list, n, guides); else index_build(&out); } /* (the channels first, then their guide) */
+    fetch_vod(list, n); /* (Xtream's films and series: the local addon's) */
     pthread_mutex_lock(&SM); if (pendReady) set_free(&pend); pend = out; pendReady = 1; int again = want; if (!again) running = 0; pthread_mutex_unlock(&SM);
     if (!again) return NULL; }
 }
@@ -282,6 +286,8 @@ void iptv_tick(void) {
   if (d) { save(); iptv_refresh(1); }
   pthread_mutex_lock(&SM); if (pendReady) { set_free(&cur); cur = pend; memset(&pend, 0, sizeof pend); pendReady = 0; gen++; fprintf(stderr, "[iptv] %d groups, %d channels\n", cur.ng, cur.total); } pthread_mutex_unlock(&SM);
   if (nQ) answer();
+  vod_take(); send_tick();
+  { static unsigned put = ~0u; if (put != vgen) { put = vgen; sb_addons_put_local(iptv_addon_entry(NULL)); } } /* (the films and series: this device's addon list) */
   { static double chk; double now = app_now(); if (now - chk > 60) { chk = now; iptv_refresh(0); } }
 }
 unsigned iptv_gen(void) { return gen; }
@@ -325,3 +331,175 @@ int iptv_add(const char *kind, const char *name, const char *url, const char *us
   if (ok) { S[nS++] = s; dirty = 1; } pthread_mutex_unlock(&SM); return ok; }
 int iptv_remove(const char *id) { pthread_mutex_lock(&SM); int ok = 0; for (int i = 0; i < nS; i++) if (!strcmp(S[i].id, id)) { memmove(S + i, S + i + 1, sizeof(Src) * (size_t)(nS - i - 1)); nS--; ok = dirty = 1; break; } pthread_mutex_unlock(&SM); return ok; }
 int iptv_toggle(const char *id) { pthread_mutex_lock(&SM); int ok = 0; for (int i = 0; i < nS; i++) if (!strcmp(S[i].id, id)) { S[i].on = !S[i].on; ok = dirty = 1; break; } pthread_mutex_unlock(&SM); return ok; }
+
+/* ==== Movies and series of the Xtream accounts (VOD), as a local addon ====
+   The worker reads each account's VOD and series lists (names, pictures, categories, when added); the app's addon
+   machinery asks for them through the app's own little server (core/httpd.c, "/iptv/addon/..."), as from any addon:
+   a catalog per account and kind (the categories as its genres; search; pages of 100), a title's page (read from the
+   account when asked: get_vod_info / get_series_info, the last ones kept) and its stream. The addon is added to this
+   device's list of addons only (core/stremio.c: sb_addons), never to the account's. Ids: iptvx:<source>:m<vod id>,
+   iptvx:<source>:s<series id>, an episode iptvx:<source>:s<series id>:<season>:<episode>. */
+typedef struct { int id, cat, year; float rating; long long added; char name[120], ext[8]; char *icon; } VItem;
+typedef struct { char id[12], name[64], base[1024], user[128], pass[128]; char (*mc)[96]; int nmc; VItem *mv; int nmv; char (*sc)[96]; int nsc; VItem *sv; int nsv; } VSrc;
+static pthread_mutex_t VM = PTHREAD_MUTEX_INITIALIZER; static VSrc V[MAXSRC]; static int nV; static unsigned vgen;
+static VSrc VN[MAXSRC]; static int nVN, vReady; /* (the worker's next set, taken in by the main thread) */
+static void vsrc_free(VSrc *v) { for (int i = 0; i < v->nmv; i++) free(v->mv[i].icon); for (int i = 0; i < v->nsv; i++) free(v->sv[i].icon); free(v->mv); free(v->sv); free(v->mc); free(v->sc); memset(v, 0, sizeof *v); }
+static int vitem_cmp(const void *a, const void *b) { const VItem *x = a, *y = b; if (x->added != y->added) return x->added > y->added ? -1 : 1; return y->id - x->id; } /* newest first */
+static long long jnum(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); if (cJSON_IsNumber(v)) return (long long)v->valuedouble; if (cJSON_IsString(v) && v->valuestring) return atoll(v->valuestring); return 0; }
+static int cat_index(char (*ids)[24], int n, const char *cid) { for (int i = 0; i < n; i++) if (!strcmp(ids[i], cid)) return i; return -1; }
+static int read_cats(const char *base, const Src *s, const char *action, char (**names)[96], char (**ids)[24]) {
+  int code; cJSON *c = xt_get(base, s->user, s->pass, action, 16u << 20, &code); int n = cJSON_IsArray(c) ? cJSON_GetArraySize(c) : 0;
+  *names = calloc((size_t)(n + 1), 96); *ids = calloc((size_t)(n + 1), 24); int i = 0; const cJSON *x;
+  if (n && *names && *ids) cJSON_ArrayForEach(x, c) { if (i >= n) break; idstr(x, "category_id", (*ids)[i], 24); copy((*names)[i], 96, js_str(x, "category_name", "")); i++; }
+  cJSON_Delete(c); return i; }
+static int read_items(const char *base, const Src *s, const char *action, int series, char (*ids)[24], int nc, VItem **out) {
+  int code; cJSON *a = xt_get(base, s->user, s->pass, action, 160u << 20, &code); if (!cJSON_IsArray(a)) { cJSON_Delete(a); *out = NULL; return 0; }
+  int n = cJSON_GetArraySize(a), k = 0; VItem *v = calloc((size_t)(n + 1), sizeof(VItem)); const cJSON *x; if (!v) { cJSON_Delete(a); *out = NULL; return 0; }
+  cJSON_ArrayForEach(x, a) { if (k >= n) break; VItem *it = &v[k]; int id = (int)jnum(x, series ? "series_id" : "stream_id"); if (id <= 0) continue;
+    it->id = id; copy(it->name, sizeof it->name, js_str(x, "name", "")); if (!it->name[0]) continue; char cid[24]; idstr(x, "category_id", cid, sizeof cid); it->cat = cat_index(ids, nc, cid);
+    const char *ic = js_str(x, series ? "cover" : "stream_icon", ""); if (!strncmp(ic, "http", 4)) it->icon = strdup(ic);
+    it->added = jnum(x, series ? "last_modified" : "added"); it->rating = (float)js_num(x, "rating_5based", 0) * 2; if (!(it->rating > 0)) { const char *r = js_str(x, "rating", ""); it->rating = (float)atof(r); }
+    copy(it->ext, sizeof it->ext, js_str(x, "container_extension", "mp4"));
+    { const char *rd = js_str(x, series ? "releaseDate" : "year", ""); int y = atoi(rd); if (y < 1900) { const char *p = strrchr(it->name, '('); if (p) y = atoi(p + 1); } it->year = y >= 1900 && y < 2100 ? y : 0; }
+    k++; }
+  cJSON_Delete(a); qsort(v, (size_t)k, sizeof(VItem), vitem_cmp); *out = v; return k; }
+static void fetch_vod(const Src *list, int n) { /* (the worker, after the channels and guides) */
+  VSrc nv[MAXSRC]; int cnt = 0; memset(nv, 0, sizeof nv);
+  for (int i = 0; i < n && cnt < MAXSRC; i++) { const Src *s = &list[i]; if (!s->on || strcmp(s->kind, "xtream")) continue; VSrc *v = &nv[cnt];
+    copy(v->id, sizeof v->id, s->id); copy(v->name, sizeof v->name, s->name); xt_base(s->url, v->base, sizeof v->base); copy(v->user, sizeof v->user, s->user); copy(v->pass, sizeof v->pass, s->pass);
+    char (*mi)[24] = NULL, (*si)[24] = NULL;
+    v->nmc = read_cats(v->base, s, "get_vod_categories", &v->mc, &mi); v->nmv = read_items(v->base, s, "get_vod_streams", 0, mi, v->nmc, &v->mv);
+    v->nsc = read_cats(v->base, s, "get_series_categories", &v->sc, &si); v->nsv = read_items(v->base, s, "get_series", 1, si, v->nsc, &v->sv);
+    free(mi); free(si); fprintf(stderr, "[iptv] %s: %d films, %d series\n", s->name, v->nmv, v->nsv);
+    if (v->nmv || v->nsv) cnt++; else vsrc_free(v); }
+  pthread_mutex_lock(&VM); if (vReady) for (int i = 0; i < nVN; i++) vsrc_free(&VN[i]); memcpy(VN, nv, sizeof nv); nVN = cnt; vReady = 1; pthread_mutex_unlock(&VM); }
+static void vod_take(void) { /* main thread: the new set in, the old one freed */
+  pthread_mutex_lock(&VM); if (vReady) { for (int i = 0; i < nV; i++) vsrc_free(&V[i]); memcpy(V, VN, sizeof VN); nV = nVN; nVN = 0; memset(VN, 0, sizeof VN); vReady = 0; vgen++; } pthread_mutex_unlock(&VM); }
+unsigned iptv_vod_gen(void) { return vgen; }
+int iptv_vod_any(void) { pthread_mutex_lock(&VM); int n = nV; pthread_mutex_unlock(&VM); return n > 0; }
+
+/* ---- the addon's answers (any thread: the server's) ---- */
+static void urldec(char *s) { char *w = s; for (char *r = s; *r; r++) { if (*r == '%' && isxdigit((unsigned char)r[1]) && isxdigit((unsigned char)r[2])) { char h[3] = { r[1], r[2], 0 }; *w++ = (char)strtol(h, NULL, 16); r += 2; } else if (*r == '+') *w++ = ' '; else *w++ = *r; } *w = 0; }
+static void extra_get(const char *extra, const char *k, char *out, size_t cap) { out[0] = 0; size_t kl = strlen(k); for (const char *p = extra; p && *p; ) { const char *e = strchr(p, '&'); size_t n = e ? (size_t)(e - p) : strlen(p);
+    if (n > kl && !strncmp(p, k, kl) && p[kl] == '=') { size_t m = n - kl - 1; if (m >= cap) m = cap - 1; memcpy(out, p + kl + 1, m); out[m] = 0; urldec(out); return; } p = e ? e + 1 : NULL; } }
+static const VSrc *vsrc(const char *id) { for (int i = 0; i < nV; i++) if (!strcmp(V[i].id, id)) return &V[i]; return NULL; }
+static cJSON *catalog_def(const VSrc *v, int series) {
+  cJSON *c = cJSON_CreateObject(); char id[32], nm[120]; snprintf(id, sizeof id, "%c.%s", series ? 's' : 'm', v->id); snprintf(nm, sizeof nm, "%s", v->name);
+  cJSON_AddStringToObject(c, "type", series ? "series" : "movie"); cJSON_AddStringToObject(c, "id", id); cJSON_AddStringToObject(c, "name", nm);
+  cJSON *ex = cJSON_AddArrayToObject(c, "extra"); cJSON *g = cJSON_CreateObject(); cJSON_AddStringToObject(g, "name", "genre"); cJSON *op = cJSON_AddArrayToObject(g, "options");
+  int nc = series ? v->nsc : v->nmc; for (int i = 0; i < nc; i++) cJSON_AddItemToArray(op, cJSON_CreateString(series ? v->sc[i] : v->mc[i])); cJSON_AddItemToArray(ex, g);
+  cJSON *s = cJSON_CreateObject(); cJSON_AddStringToObject(s, "name", "search"); cJSON_AddItemToArray(ex, s);
+  cJSON *k = cJSON_CreateObject(); cJSON_AddStringToObject(k, "name", "skip"); cJSON_AddItemToArray(ex, k);
+  cJSON_AddItemToArray(cJSON_AddArrayToObject(c, "extraSupported"), cJSON_CreateString("genre")); return c; }
+static cJSON *manifest(void) { /* (VM held) */
+  cJSON *m = cJSON_CreateObject(); cJSON_AddStringToObject(m, "id", "mx.lumatv.iptv"); cJSON_AddStringToObject(m, "version", "1.0.0"); cJSON_AddStringToObject(m, "name", "IPTV");
+  cJSON_AddStringToObject(m, "description", "Luma: the films and series of your Xtream accounts (on this device only)");
+  cJSON *r = cJSON_AddArrayToObject(m, "resources"); cJSON_AddItemToArray(r, cJSON_CreateString("catalog")); cJSON_AddItemToArray(r, cJSON_CreateString("meta")); cJSON_AddItemToArray(r, cJSON_CreateString("stream"));
+  cJSON *t = cJSON_AddArrayToObject(m, "types"); cJSON_AddItemToArray(t, cJSON_CreateString("movie")); cJSON_AddItemToArray(t, cJSON_CreateString("series"));
+  cJSON_AddItemToArray(cJSON_AddArrayToObject(m, "idPrefixes"), cJSON_CreateString("iptvx:"));
+  cJSON *cs = cJSON_AddArrayToObject(m, "catalogs"); for (int i = 0; i < nV; i++) { if (V[i].nmv) cJSON_AddItemToArray(cs, catalog_def(&V[i], 0)); if (V[i].nsv) cJSON_AddItemToArray(cs, catalog_def(&V[i], 1)); }
+  return m; }
+static int has_ci(const char *h, const char *n) { if (!*n) return 1; size_t nl = strlen(n); for (; *h; h++) if (!strncasecmp(h, n, nl)) return 1; return 0; }
+static cJSON *catalog(const char *type, const char *cid, const char *extra) { /* (VM held) */
+  int series = !strcmp(type, "series"); if (strlen(cid) < 3 || cid[1] != '.') return NULL; const VSrc *v = vsrc(cid + 2); cJSON *o = cJSON_CreateObject(); cJSON *ms = cJSON_AddArrayToObject(o, "metas"); if (!v) return o;
+  char g[120], q[200], sk[16]; extra_get(extra, "genre", g, sizeof g); extra_get(extra, "search", q, sizeof q); extra_get(extra, "skip", sk, sizeof sk); int skip = atoi(sk);
+  int gc = -1; if (g[0]) { int nc = series ? v->nsc : v->nmc; for (int i = 0; i < nc; i++) if (!strcmp(series ? v->sc[i] : v->mc[i], g)) { gc = i; break; } if (gc < 0) return o; }
+  const VItem *it = series ? v->sv : v->mv; int n = series ? v->nsv : v->nmv, seen = 0, out = 0;
+  for (int i = 0; i < n && out < 100; i++) { if (gc >= 0 && it[i].cat != gc) continue; if (q[0] && !has_ci(it[i].name, q)) continue; if (seen++ < skip) continue;
+    cJSON *e = cJSON_CreateObject(); char id[64]; snprintf(id, sizeof id, "iptvx:%s:%c%d", v->id, series ? 's' : 'm', it[i].id);
+    cJSON_AddStringToObject(e, "id", id); cJSON_AddStringToObject(e, "type", series ? "series" : "movie"); cJSON_AddStringToObject(e, "name", it[i].name);
+    if (it[i].icon) cJSON_AddStringToObject(e, "poster", it[i].icon); cJSON_AddStringToObject(e, "posterShape", "poster");
+    if (it[i].year) { char y[8]; snprintf(y, sizeof y, "%d", it[i].year); cJSON_AddStringToObject(e, "releaseInfo", y); }
+    if (it[i].rating > 0) { char r[8]; snprintf(r, sizeof r, "%.1f", it[i].rating); cJSON_AddStringToObject(e, "imdbRating", r); }
+    cJSON_AddItemToArray(ms, e); out++; }
+  return o; }
+/* a title's details, read from the account when asked (the last 24 kept) */
+typedef struct { char key[64]; cJSON *j; } Info; static Info IC[24]; static int icNext;
+static cJSON *info_get(const char *base, const char *user, const char *pass, int series, int id) { /* (VM not held while it reads) */
+  char key[64]; snprintf(key, sizeof key, "%s|%c%d", base, series ? 's' : 'm', id);
+  pthread_mutex_lock(&VM); for (int i = 0; i < 24; i++) if (IC[i].j && !strcmp(IC[i].key, key)) { cJSON *d = cJSON_Duplicate(IC[i].j, 1); pthread_mutex_unlock(&VM); return d; } pthread_mutex_unlock(&VM);
+  char act[64]; snprintf(act, sizeof act, "%s&%s=%d", series ? "get_series_info" : "get_vod_info", series ? "series_id" : "vod_id", id); int code; Src s; memset(&s, 0, sizeof s); copy(s.user, sizeof s.user, user); copy(s.pass, sizeof s.pass, pass);
+  cJSON *j = xt_get(base, s.user, s.pass, act, 16u << 20, &code); if (!cJSON_IsObject(j)) { cJSON_Delete(j); return NULL; }
+  pthread_mutex_lock(&VM); Info *c = &IC[icNext++ % 24]; cJSON_Delete(c->j); copy(c->key, sizeof c->key, key); c->j = cJSON_Duplicate(j, 1); pthread_mutex_unlock(&VM); return j; }
+static void add_list(cJSON *o, const char *k, const char *csv) { if (!csv || !*csv) return; cJSON *a = cJSON_AddArrayToObject(o, k); char b[1024]; copy(b, sizeof b, csv); for (char *t = strtok(b, ",/"); t; t = strtok(NULL, ",/")) { trim(t); if (*t && cJSON_GetArraySize(a) < 12) cJSON_AddItemToArray(a, cJSON_CreateString(t)); } }
+static const char *first_str(const cJSON *o, const char *k) { const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k); if (cJSON_IsArray(v)) v = cJSON_GetArrayItem(v, 0); return cJSON_IsString(v) && v->valuestring && v->valuestring[0] ? v->valuestring : NULL; }
+static void iso_day(const char *d, char *out, size_t cap) { int y = 0, m = 1, dd = 1; out[0] = 0; if (d && sscanf(d, "%d-%d-%d", &y, &m, &dd) >= 1 && y > 1900) snprintf(out, cap, "%04d-%02d-%02dT00:00:00.000Z", y, m < 1 ? 1 : m, dd < 1 ? 1 : dd); }
+static int parse_vid(const char *id, char *src, size_t scap, char *kind, int *n, int *season, int *ep) { /* iptvx:<src>:m123 / s45 / s45:1:2 */
+  if (strncmp(id, "iptvx:", 6)) return 0; const char *p = id + 6, *c = strchr(p, ':'); if (!c || (size_t)(c - p) >= scap) return 0; memcpy(src, p, (size_t)(c - p)); src[c - p] = 0;
+  *kind = c[1]; *season = *ep = -1; if (sscanf(c + 2, "%d:%d:%d", n, season, ep) < 1) return 0; return *kind == 'm' || *kind == 's'; }
+static cJSON *meta(const char *type, const char *id) {
+  char src[16], kind; int n, se, ep; if (!parse_vid(id, src, sizeof src, &kind, &n, &se, &ep)) return NULL;
+  char base[1024], user[128], pass[128], icon[600] = "", name[120] = "", yr[8] = ""; float rating = 0;
+  pthread_mutex_lock(&VM); const VSrc *v = vsrc(src); if (!v) { pthread_mutex_unlock(&VM); return NULL; } copy(base, sizeof base, v->base); copy(user, sizeof user, v->user); copy(pass, sizeof pass, v->pass);
+  { const VItem *it = kind == 's' ? v->sv : v->mv; int cnt = kind == 's' ? v->nsv : v->nmv; for (int i = 0; i < cnt; i++) if (it[i].id == n) { copy(name, sizeof name, it[i].name); if (it[i].icon) copy(icon, sizeof icon, it[i].icon); if (it[i].year) snprintf(yr, sizeof yr, "%d", it[i].year); rating = it[i].rating; break; } }
+  pthread_mutex_unlock(&VM);
+  cJSON *j = info_get(base, user, pass, kind == 's', n); const cJSON *in = js_obj(j, "info");
+  cJSON *o = cJSON_CreateObject(), *m = cJSON_AddObjectToObject(o, "meta"); char mid[64]; snprintf(mid, sizeof mid, "iptvx:%s:%c%d", src, kind, n);
+  cJSON_AddStringToObject(m, "id", mid); cJSON_AddStringToObject(m, "type", kind == 's' ? "series" : "movie");
+  const char *nm = js_str(in, "name", ""); if (!*nm) nm = js_str(js_obj(j, "movie_data"), "name", ""); cJSON_AddStringToObject(m, "name", *nm ? nm : name);
+  const char *pos = js_str(in, kind == 's' ? "cover" : "movie_image", ""); if (!*pos) pos = js_str(in, "cover_big", ""); if (!*pos) pos = icon; if (*pos) cJSON_AddStringToObject(m, "poster", pos);
+  const char *bg = first_str(in, "backdrop_path"); if (bg) cJSON_AddStringToObject(m, "background", bg); else if (*pos) cJSON_AddStringToObject(m, "background", pos);
+  const char *pl = js_str(in, "plot", ""); if (!*pl) pl = js_str(in, "description", ""); if (*pl) cJSON_AddStringToObject(m, "description", pl);
+  const char *rd = js_str(in, kind == 's' ? "releaseDate" : "releasedate", ""); if (!*rd) rd = js_str(in, "release_date", ""); { int y = atoi(rd); if (y > 1900) snprintf(yr, sizeof yr, "%d", y); }
+  if (yr[0]) cJSON_AddStringToObject(m, "releaseInfo", yr); { char iso[40]; iso_day(rd, iso, sizeof iso); if (iso[0]) cJSON_AddStringToObject(m, "released", iso); }
+  { double r = js_num(in, "rating", 0); if (!(r > 0)) r = atof(js_str(in, "rating", "")); if (!(r > 0)) r = rating; if (r > 0) { char rs[8]; snprintf(rs, sizeof rs, "%.1f", r > 10 ? r / 10 : r); cJSON_AddStringToObject(m, "imdbRating", rs); } }
+  add_list(m, "genres", js_str(in, "genre", "")); add_list(m, "cast", js_str(in, "cast", js_str(in, "actors", ""))); add_list(m, "director", js_str(in, "director", ""));
+  { const char *du = js_str(in, "duration", ""); int secs = (int)js_num(in, "duration_secs", 0); char rt[24] = ""; if (secs > 0) snprintf(rt, sizeof rt, "%d min", secs / 60); else if (*du) { int h = 0, mi = 0; if (sscanf(du, "%d:%d", &h, &mi) == 2) snprintf(rt, sizeof rt, "%d min", h * 60 + mi); } if (rt[0]) cJSON_AddStringToObject(m, "runtime", rt); }
+  { const char *yt = js_str(in, "youtube_trailer", ""); if (*yt) { cJSON *tr = cJSON_AddArrayToObject(m, "trailers"); cJSON *t = cJSON_CreateObject(); cJSON_AddStringToObject(t, "source", yt); cJSON_AddStringToObject(t, "type", "Trailer"); cJSON_AddItemToArray(tr, t); } }
+  if (kind == 's') { cJSON *vids = cJSON_AddArrayToObject(m, "videos"); const cJSON *eps = js_obj(j, "episodes"), *sn;
+    if (eps) cJSON_ArrayForEach(sn, eps) { const cJSON *e; int sea = atoi(sn->string ? sn->string : "0"); cJSON_ArrayForEach(e, sn) {
+        int en = (int)jnum(e, "episode_num"); int es = (int)jnum(e, "season"); if (es <= 0) es = sea; if (en <= 0) continue; const cJSON *ei = js_obj(e, "info");
+        cJSON *vv = cJSON_CreateObject(); char vid[96]; snprintf(vid, sizeof vid, "%s:%d:%d", mid, es, en); cJSON_AddStringToObject(vv, "id", vid);
+        const char *et = js_str(e, "title", ""); char tt[160]; if (*et) copy(tt, sizeof tt, et); else snprintf(tt, sizeof tt, "%s %d", T("Episode"), en); cJSON_AddStringToObject(vv, "title", tt); cJSON_AddStringToObject(vv, "name", tt);
+        cJSON_AddNumberToObject(vv, "season", es); cJSON_AddNumberToObject(vv, "episode", en);
+        const char *th = js_str(ei, "movie_image", ""); if (*th) cJSON_AddStringToObject(vv, "thumbnail", th); const char *ov = js_str(ei, "plot", ""); if (*ov) cJSON_AddStringToObject(vv, "overview", ov);
+        { char iso[40]; iso_day(js_str(ei, "releasedate", js_str(ei, "air_date", "")), iso, sizeof iso); if (!iso[0] && rd[0]) iso_day(rd, iso, sizeof iso); if (iso[0]) cJSON_AddStringToObject(vv, "released", iso); }
+        cJSON_AddItemToArray(vids, vv); } } }
+  cJSON_Delete(j); return o; }
+static cJSON *streams(const char *type, const char *id) { (void)type;
+  char src[16], kind; int n, se, ep; cJSON *o = cJSON_CreateObject(), *sa = cJSON_AddArrayToObject(o, "streams"); if (!parse_vid(id, src, sizeof src, &kind, &n, &se, &ep)) return o;
+  char base[1024], user[128], pass[128], ext[8] = "mp4", sname[64]; int epid = 0;
+  pthread_mutex_lock(&VM); const VSrc *v = vsrc(src); if (!v) { pthread_mutex_unlock(&VM); return o; } copy(base, sizeof base, v->base); copy(user, sizeof user, v->user); copy(pass, sizeof pass, v->pass); copy(sname, sizeof sname, v->name);
+  if (kind == 'm') for (int i = 0; i < v->nmv; i++) if (v->mv[i].id == n) { copy(ext, sizeof ext, v->mv[i].ext); break; }
+  pthread_mutex_unlock(&VM);
+  if (kind == 's') { if (se < 0 || ep < 0) return o; cJSON *j = info_get(base, user, pass, 1, n); const cJSON *eps = js_obj(j, "episodes"), *sn, *e;
+    if (eps) cJSON_ArrayForEach(sn, eps) cJSON_ArrayForEach(e, sn) { int es = (int)jnum(e, "season"); if (es <= 0) es = atoi(sn->string ? sn->string : "0"); if (es == se && (int)jnum(e, "episode_num") == ep) { epid = (int)jnum(e, "id"); copy(ext, sizeof ext, js_str(e, "container_extension", "mp4")); } }
+    cJSON_Delete(j); if (epid <= 0) return o; }
+  char ue[400], pe[400], url[2048]; enc(user, ue, sizeof ue); enc(pass, pe, sizeof pe);
+  snprintf(url, sizeof url, "%s/%s/%s/%s/%d.%s", base, kind == 's' ? "series" : "movie", ue, pe, kind == 's' ? epid : n, ext);
+  cJSON *s = cJSON_CreateObject(); cJSON_AddStringToObject(s, "name", "IPTV"); char tl[160]; snprintf(tl, sizeof tl, "%s\n%s", sname, ext); cJSON_AddStringToObject(s, "title", tl); cJSON_AddStringToObject(s, "url", url);
+  cJSON *bh = cJSON_AddObjectToObject(s, "behaviorHints"); cJSON_AddBoolToObject(bh, "notWebReady", 1); cJSON_AddItemToArray(sa, s); return o; }
+/* path: after "/iptv/addon": /manifest.json, /catalog/<type>/<id>[/<extra>].json, /meta/<type>/<id>.json, /stream/<type>/<id>.json */
+char *iptv_addon_http(const char *path) {
+  char p[2048]; copy(p, sizeof p, path); size_t L = strlen(p); if (L > 5 && !strcmp(p + L - 5, ".json")) p[L - 5] = 0; else return NULL;
+  char *seg[5] = { 0 }; int ns = 0; for (char *t = strtok(p, "/"); t && ns < 5; t = strtok(NULL, "/")) seg[ns++] = t;
+  cJSON *r = NULL;
+  if (ns == 1 && !strcmp(seg[0], "manifest")) { pthread_mutex_lock(&VM); r = manifest(); pthread_mutex_unlock(&VM); }
+  else if (ns >= 3 && !strcmp(seg[0], "catalog")) { urldec(seg[2]); pthread_mutex_lock(&VM); r = catalog(seg[1], seg[2], ns >= 4 ? seg[3] : ""); pthread_mutex_unlock(&VM); }
+  else if (ns == 3 && !strcmp(seg[0], "meta")) { urldec(seg[2]); r = meta(seg[1], seg[2]); }
+  else if (ns == 3 && !strcmp(seg[0], "stream")) { urldec(seg[2]); r = streams(seg[1], seg[2]); }
+  if (!r) return NULL; char *s = cJSON_PrintUnformatted(r); cJSON_Delete(r); return s; }
+/* the addon as the app's list holds it (main thread): NULL while no account has films or series */
+cJSON *iptv_addon_entry(unsigned *gen) {
+  static cJSON *entry; static unsigned eg = 0;
+  if (gen) *gen = vgen; if (!nV) { cJSON_Delete(entry); entry = NULL; return NULL; }
+  if (entry && eg == vgen) return entry;
+  char u[300]; if (!httpd_url_local("/iptv/addon/manifest.json", u, sizeof u)) return NULL;
+  cJSON_Delete(entry); entry = cJSON_CreateObject(); cJSON_AddStringToObject(entry, "transportUrl", u); cJSON_AddStringToObject(entry, "transportName", "http");
+  pthread_mutex_lock(&VM); cJSON_AddItemToObject(entry, "manifest", manifest()); pthread_mutex_unlock(&VM);
+  cJSON *f = cJSON_AddObjectToObject(entry, "flags"); cJSON_AddBoolToObject(f, "official", 0); cJSON_AddBoolToObject(f, "protected", 1); cJSON_AddBoolToObject(f, "lumaLocal", 1);
+  eg = vgen; return entry; }
+
+/* ---- the lists sent from a phone to a TV (core/cast.c): every source, its password too, over the home network only ---- */
+cJSON *iptv_export(void) {
+  cJSON *a = cJSON_CreateArray(); pthread_mutex_lock(&SM);
+  for (int i = 0; i < nS; i++) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "kind", S[i].kind); cJSON_AddStringToObject(o, "name", S[i].name); cJSON_AddStringToObject(o, "url", S[i].url);
+    cJSON_AddStringToObject(o, "user", S[i].user); cJSON_AddStringToObject(o, "pass", S[i].pass); cJSON_AddStringToObject(o, "epg", S[i].epg); cJSON_AddItemToArray(a, o); }
+  pthread_mutex_unlock(&SM); return a; }
+int iptv_import(const cJSON *lists) { int n = 0; const cJSON *o; cJSON_ArrayForEach(o, lists) n += iptv_add(js_str(o, "kind", "m3u"), js_str(o, "name", ""), js_str(o, "url", ""), js_str(o, "user", ""), js_str(o, "pass", ""), js_str(o, "epg", ""));
+  fprintf(stderr, "[iptv] %d lists came from a phone\n", n); return n; }
+static volatile int sendAsk; static int sendResult = -1; /* the phone page's "send to the TV": asked on the server's thread, done on the main one */
+__attribute__((weak)) int cast_send_iptv(void) { return -1; } /* (the phone's cast link sends them; elsewhere: nothing to send to) */
+int iptv_send_to_tv(void) { pthread_mutex_lock(&SM); sendAsk = 1; sendResult = -1; pthread_mutex_unlock(&SM);
+  for (int i = 0; i < 40; i++) { struct timespec d = { 0, 50000000 }; nanosleep(&d, NULL); pthread_mutex_lock(&SM); int r = sendResult; pthread_mutex_unlock(&SM); if (r >= 0) return r; } return 0; }
+static void send_tick(void) { pthread_mutex_lock(&SM); int a = sendAsk; sendAsk = 0; pthread_mutex_unlock(&SM); if (!a) return; int r = cast_send_iptv(); pthread_mutex_lock(&SM); sendResult = r > 0 ? 1 : 0; pthread_mutex_unlock(&SM); }

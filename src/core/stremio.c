@@ -105,6 +105,17 @@ static unsigned adGen; static int adGenOk; /* (see addon_gen) */
 void sb_forget_local(void) { profiles_account_leave(); /* (this account's profiles parked under its id, main in use: what follows is main's and the account's) */ if (scrobble_state() != TRAKT_OFF) scrobble_unlink(); tw_forget(); traktrows_forget(); store_remove("notifs"); /* (another account's new episodes and Trakt rows never show to the next one) */ /* (Trakt goes with the account: connected under it, never left for the next one) */ store_remove("authKey"); store_remove("user"); store_remove("addons"); store_remove("lib"); store_remove("streams"); store_flush(); lib_invalidate(); adGenOk = 0; }
 /* addons */
 cJSON *sb_addons(void) { cJSON *a = store_node("addons"); return cJSON_IsArray(a) ? a : NULL; }
+/* Luma: addons that live on this device only (the IPTV films and series, core/iptv.c): kept in the list like any
+   other, never sent to the account, and put back after each sync with it */
+static int ad_local(const cJSON *a) { return js_bool(js_obj(a, "flags"), "lumaLocal", 0); }
+static void strip_local(cJSON *list) { if (!list) return; for (int i = cJSON_GetArraySize(list) - 1; i >= 0; i--) if (ad_local(cJSON_GetArrayItem(list, i))) cJSON_DeleteItemFromArray(list, i); }
+static void add_local(cJSON *to, const cJSON *from) { const cJSON *a; if (from && to) cJSON_ArrayForEach(a, from) if (ad_local(a)) cJSON_AddItemToArray(to, cJSON_Duplicate(a, 1)); }
+void sb_addons_put_local(const cJSON *entry) {
+  cJSON *cur = sb_addons(); cJSON *was = NULL; const cJSON *a; if (cur) cJSON_ArrayForEach(a, cur) if (ad_local(a)) { was = (cJSON *)a; break; }
+  if (!was && !entry) return;
+  if (was && entry) { char *x = cJSON_PrintUnformatted(was), *y = cJSON_PrintUnformatted(entry); int same = x && y && !strcmp(x, y); free(x); free(y); if (same) return; }
+  cJSON *list = cur ? cJSON_Duplicate(cur, 1) : cJSON_CreateArray(); strip_local(list); if (entry) cJSON_AddItemToArray(list, cJSON_Duplicate(entry, 1));
+  store_set_node("addons", list); adGenOk = 0; fprintf(stderr, "[addons] IPTV films and series %s\n", entry ? "on this device" : "gone"); }
 /* a number for the addons as they are set up now (their addresses, which carry their configuration): the title
    pages kept in memory and on disk belong to one; set up again on any device, the old copies are not used (an addon
    that puts streams in its title pages would hand out the old configuration's, which it calls obsolete) */
@@ -130,13 +141,13 @@ static void on_addons(int st, const unsigned char *b, size_t n, void *ud) {
   int changed = 0; addAdded = addRemoved = 0;
   if (!got || !cJSON_GetArraySize(got)) { changed = -1; fprintf(stderr, "[addons] sync failed (%d%s)\n", st, j ? ", no addon list" : ""); } /* no answer: said so, never "up to date" */
   else {
-    char *next = cJSON_PrintUnformatted(got); cJSON *cur = sb_addons(); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
+    char *next = cJSON_PrintUnformatted(got); cJSON *curAll = sb_addons(); cJSON *cur = curAll ? cJSON_Duplicate(curAll, 1) : NULL; strip_local(cur); char *curs = cur ? cJSON_PrintUnformatted(cur) : NULL;
     if (!curs || strcmp(curs, next)) {
       const cJSON *a; cJSON_ArrayForEach(a, got) if (!cur || !has_addon(cur, js_str(a, "transportUrl", ""))) addAdded++;
       if (cur) cJSON_ArrayForEach(a, cur) if (!has_addon(got, js_str(a, "transportUrl", ""))) addRemoved++;
-      store_set_node("addons", cJSON_Duplicate(got, 1)); store_flush(); changed = 1; adGenOk = 0; }
+      cJSON *nl = cJSON_Duplicate(got, 1); strip_local(nl); add_local(nl, curAll); store_set_node("addons", nl); store_flush(); changed = 1; adGenOk = 0; }
     fprintf(stderr, "[addons] sync: %d on the account, %d added, %d removed%s\n", cJSON_GetArraySize(got), addAdded, addRemoved, changed ? "" : ", nothing changed");
-    free(next); free(curs);
+    free(next); free(curs); cJSON_Delete(cur);
   }
   net_json_free(j); if (x->cb) x->cb(changed, x->ud); free(x);
 }

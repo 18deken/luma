@@ -34,4 +34,16 @@ char *iptv_list_json(void);             /* the sources without their passwords: 
 int  iptv_add(const char *kind, const char *name, const char *url, const char *user, const char *pass, const char *epg); /* kind "m3u" (url) or "xtream" (url = server); epg: a guide address (optional); 1 = added */
 int  iptv_remove(const char *id);
 int  iptv_toggle(const char *id);
+
+/* Xtream's films and series as a local addon (served by core/httpd.c under /iptv/addon; listed by core/stremio.c) */
+unsigned iptv_vod_gen(void);
+int   iptv_vod_any(void);
+char *iptv_addon_http(const char *path);     /* the answer to an addon request (malloc'd JSON), NULL: not found */
+#include "cJSON.h"
+cJSON *iptv_addon_entry(unsigned *gen);       /* the addon's entry for the app's list (main thread; NULL: none) */
+/* a phone's lists to the TV it is linked to (Cast) */
+cJSON *iptv_export(void);                     /* every source with its password (only for the home network) */
+int   iptv_import(const cJSON *lists);        /* the TV takes them in: how many were new */
+int   iptv_send_to_tv(void);                  /* (server's thread) the phone sends them now: 1 sent, 0 no TV linked */
+int   cast_send_iptv(void);                   /* the phone's cast link (1 sent, 0 not linked, -1 not a phone) */
 #endif
