@@ -72,6 +72,9 @@ static void resolve(const int *ids, int n, int tv, char (*out)[16]) {
   if (!any) res_worker(&r);
   pthread_mutex_destroy(&r.m);
   for (int i = 0; i < n; i++) if (!strcmp(out[i], "-")) out[i][0] = 0; }
+/* "tmdb:123": a title TMDB knows without an IMDb id (new ones often): its own id */
+static int tmdb_id_of(const char *s) { if (!s || strncmp(s, "tmdb:", 5)) return 0; int n = atoi(s + 5); return n > 0 ? n : 0; }
+static int title_ok(const char *s) { return imdb_ok(s) || tmdb_id_of(s) > 0; }
 /* an IMDb id's TMDB id (find) */
 static int find_tmdb(const char *imdb, int tv) {
   char p[96]; snprintf(p, sizeof p, "/find/%s?external_source=imdb_id", imdb); cJSON *j = get(p); if (!j) return 0;
@@ -108,7 +111,7 @@ static cJSON *manifest(void) {
   cJSON_AddStringToObject(m, "description", "Luma: films and series from TMDB");
   cJSON *r = cJSON_AddArrayToObject(m, "resources"); cJSON_AddItemToArray(r, cJSON_CreateString("catalog")); cJSON_AddItemToArray(r, cJSON_CreateString("meta"));
   cJSON *t = cJSON_AddArrayToObject(m, "types"); cJSON_AddItemToArray(t, cJSON_CreateString("movie")); cJSON_AddItemToArray(t, cJSON_CreateString("series"));
-  cJSON_AddItemToArray(cJSON_AddArrayToObject(m, "idPrefixes"), cJSON_CreateString("tt"));
+  { cJSON *ip = cJSON_AddArrayToObject(m, "idPrefixes"); cJSON_AddItemToArray(ip, cJSON_CreateString("tt")); cJSON_AddItemToArray(ip, cJSON_CreateString("tmdb:")); }
   cJSON *cs = cJSON_AddArrayToObject(m, "catalogs");
   for (int tv = 0; tv < 2; tv++) { const char *ty = tv ? "series" : "movie";
     for (int i = 0; i < 4; i++) cJSON_AddItemToArray(cs, catalog_def(ty, CATS[i], cat_name(i, tv), i == 1 || i == 2, 0)); }
@@ -123,7 +126,9 @@ static void add_page(cJSON *metas, const cJSON *res, int tv, int max) {
   int ids[40]; char im[40][16]; const cJSON *x; int k = 0;
   cJSON_ArrayForEach(x, res) { if (k >= n) break; const char *mt = js_str(x, "media_type", ""); int itv = *mt ? !strcmp(mt, "tv") : tv; if (itv != tv) { ids[k++] = 0; continue; } ids[k++] = (int)js_num(x, "id", 0); }
   resolve(ids, n, tv, im);
-  k = 0; cJSON_ArrayForEach(x, res) { if (k >= n) break; int i = k++; if (!ids[i] || !im[i][0] || cJSON_GetArraySize(metas) >= max) continue;
+  k = 0; cJSON_ArrayForEach(x, res) { if (k >= n) break; int i = k++; if (!ids[i] || cJSON_GetArraySize(metas) >= max) continue;
+    if (!im[i][0]) snprintf(im[i], sizeof im[i], "tmdb:%d", ids[i]); /* (no IMDb id yet: TMDB's own, so it still shows; its page and the IPTV sources work by it) */
+    { int dup = 0; const cJSON *m; cJSON_ArrayForEach(m, metas) if (!strcmp(js_str(m, "id", ""), im[i])) dup = 1; if (dup) continue; }
     cJSON *e = cJSON_CreateObject(); cJSON_AddStringToObject(e, "id", im[i]); cJSON_AddStringToObject(e, "type", tv ? "series" : "movie");
     cJSON_AddStringToObject(e, "name", js_str(x, tv ? "name" : "title", ""));
     const char *pp = js_str(x, "poster_path", ""); if (*pp) { char u[300]; snprintf(u, sizeof u, IMG "w500%s", pp); cJSON_AddStringToObject(e, "poster", u); }
@@ -134,6 +139,27 @@ static void add_page(cJSON *metas, const cJSON *res, int tv, int max) {
     double va = js_num(x, "vote_average", 0); if (va > 0) { char r[8]; snprintf(r, sizeof r, "%.1f", va); cJSON_AddStringToObject(e, "imdbRating", r); }
     const cJSON *gi = js_arr(x, "genre_ids"), *g; if (gi && cJSON_GetArraySize(gi)) { cJSON *ga = cJSON_AddArrayToObject(e, "genres"); cJSON_ArrayForEach(g, gi) { char nm[48]; if (cJSON_IsNumber(g) && *genre_name(tv, (int)g->valuedouble, nm, sizeof nm)) cJSON_AddItemToArray(ga, cJSON_CreateString(nm)); } }
     cJSON_AddItemToArray(metas, e); } }
+/* a search as people type: the words as they are (TMDB's own search: whole words, any accents and case), both its first
+   pages; when that finds little, the last word taken as the start of a word ("you can see every"), and the words with
+   one left out at a time (a typo, a word that is not in the title), each list filtered to titles that hold the words */
+static void fold(const char *in, char *out, size_t cap) { size_t o = 0; for (const unsigned char *p = (const unsigned char *)in; *p && o + 1 < cap; p++) { unsigned c = *p;
+    if (c == 0xc3 && p[1]) { unsigned d = p[1]; p++; const char *m = "aaaaaaaceeeeiiiidnooooo ouuuuyty"; out[o++] = d >= 0xa0 && d <= 0xbf ? m[d - 0xa0] : d >= 0x80 && d <= 0x9f ? (char)tolower((unsigned char)m[d - 0x80]) : ' '; continue; }
+    out[o++] = c < 0x80 ? (char)(isalnum(c) ? tolower(c) : ' ') : (char)c; } out[o] = 0; }
+static int holds_words(const char *title, const char *q, int lastPrefix) { char t[400], w[400]; fold(title, t, sizeof t); fold(q, w, sizeof w); int nw = 0, ok = 1; char *words[16]; for (char *x = strtok(w, " "); x && nw < 16; x = strtok(NULL, " ")) words[nw++] = x;
+  for (int i = 0; i < nw && ok; i++) { size_t L = strlen(words[i]); int found = 0; for (char *p = t; *p && !found; p++) if ((p == t || p[-1] == ' ') && !strncmp(p, words[i], L) && (lastPrefix && i == nw - 1 ? 1 : (p[L] == 0 || p[L] == ' '))) found = 1; ok = found; }
+  return ok; }
+static void search_add(cJSON *metas, const char *query, int tv, const char *l, int page, const char *must, int lastPrefix) {
+  char e[600], p[800]; urlenc(query, e, sizeof e); snprintf(p, sizeof p, "/search/%s?query=%s&language=%s&page=%d&include_adult=false", tv ? "tv" : "movie", e, l, page);
+  cJSON *j = get(p); cJSON *res = (cJSON *)js_arr(j, "results");
+  if (res && must) for (int i = cJSON_GetArraySize(res) - 1; i >= 0; i--) { const cJSON *x = cJSON_GetArrayItem(res, i); const char *t1 = js_str(x, tv ? "name" : "title", ""), *t2 = js_str(x, tv ? "original_name" : "original_title", ""); if (!holds_words(t1, must, lastPrefix) && !holds_words(t2, must, lastPrefix)) cJSON_DeleteItemFromArray(res, i); }
+  add_page(metas, res, tv, 60); cJSON_Delete(j); }
+static void search_loose(cJSON *metas, const char *q, int tv, const char *l) {
+  search_add(metas, q, tv, l, 1, NULL, 0); if (cJSON_GetArraySize(metas) >= 20) search_add(metas, q, tv, l, 2, NULL, 0);
+  if (cJSON_GetArraySize(metas) >= 8) return;
+  char w[300]; cpy(w, sizeof w, q); char *words[12]; int nw = 0; for (char *x = strtok(w, " "); x && nw < 12; x = strtok(NULL, " ")) words[nw++] = x;
+  if (nw >= 2) { char head[300] = ""; size_t L = 0; for (int i = 0; i < nw - 1; i++) L += (size_t)snprintf(head + L, sizeof head - L, "%s%s", L ? " " : "", words[i]); search_add(metas, head, tv, l, 1, q, 1); } /* the last word unfinished */
+  if (nw >= 1 && strlen(words[nw - 1]) >= 2 && cJSON_GetArraySize(metas) < 8 && nw == 1) { char pre[8]; snprintf(pre, sizeof pre, "%.3s", words[0]); if (strlen(pre) >= 3) search_add(metas, pre, tv, l, 1, q, 1); } /* one word being typed: its start */
+  for (int skip = 0; nw >= 3 && skip < nw && cJSON_GetArraySize(metas) < 8; skip++) { char sub[300] = ""; size_t L = 0; for (int i = 0; i < nw; i++) if (i != skip) L += (size_t)snprintf(sub + L, sizeof sub - L, "%s%s", L ? " " : "", words[i]); search_add(metas, sub, tv, l, 1, NULL, 0); } }
 static cJSON *catalog(const char *type, const char *cid, const char *extra) {
   int tv = !strcmp(type, "series"); if (!tv && strcmp(type, "movie")) return NULL;
   char l[16], l2[8], rg[8]; lang_of(l, sizeof l, l2, sizeof l2); pthread_mutex_lock(&M); cpy(rg, sizeof rg, region); pthread_mutex_unlock(&M);
@@ -141,8 +167,8 @@ static cJSON *catalog(const char *type, const char *cid, const char *extra) {
   int skip = atoi(sk), page = skip / 20 + 1, pages = 2; const char *T_ = tv ? "tv" : "movie"; char path[700];
   int gid = g[0] ? genre_id(tv, g) : 0; if (g[0] && !gid) { cJSON *o = cJSON_CreateObject(); cJSON_AddArrayToObject(o, "metas"); return o; }
   cJSON *o = cJSON_CreateObject(), *metas = cJSON_AddArrayToObject(o, "metas");
-  if (!strcmp(cid, "tmdb.search")) { if (!q[0]) return o; char e[600]; urlenc(q, e, sizeof e); snprintf(path, sizeof path, "/search/%s?query=%s&language=%s&page=1&include_adult=false", T_, e, l); pages = 1; page = 1; }
-  else if (!strcmp(cid, "tmdb.similar")) { if (!imdb_ok(sim)) return o; int id = find_tmdb(sim, tv); if (!id) return o; snprintf(path, sizeof path, "/%s/%d/recommendations?language=%s&page=1", T_, id, l); pages = 1; page = 1;
+  if (!strcmp(cid, "tmdb.search")) { if (!q[0]) return o; search_loose(metas, q, tv, l); return o; }
+  else if (!strcmp(cid, "tmdb.similar")) { if (!title_ok(sim)) return o; int id = tmdb_id_of(sim) ? tmdb_id_of(sim) : find_tmdb(sim, tv); if (!id) return o; snprintf(path, sizeof path, "/%s/%d/recommendations?language=%s&page=1", T_, id, l); pages = 1; page = 1;
     { cJSON *j = get(path); const cJSON *res = js_arr(j, "results"); if (!res || cJSON_GetArraySize(res) < 6) { cJSON_Delete(j); snprintf(path, sizeof path, "/%s/%d/similar?language=%s&page=1", T_, id, l); } else { add_page(metas, res, tv, 40); cJSON_Delete(j); return o; } } }
   else if (!strcmp(cid, "tmdb.trending")) snprintf(path, sizeof path, "/trending/%s/week?language=%s", T_, l);
   else if (!strcmp(cid, "tmdb.popular")) { if (gid) snprintf(path, sizeof path, "/discover/%s?language=%s&sort_by=popularity.desc&with_genres=%d", T_, l, gid); else snprintf(path, sizeof path, "/%s/popular?language=%s&region=%s", T_, l, rg); }
@@ -172,9 +198,9 @@ typedef struct { char key[40]; char *json; time_t at; } MC; static MC MCache[48]
 static char *mc_get(const char *k) { char *r = NULL; time_t now = time(NULL); pthread_mutex_lock(&M); for (int i = 0; i < 48; i++) if (MCache[i].json && !strcmp(MCache[i].key, k) && now - MCache[i].at < 6 * 3600) { r = strdup(MCache[i].json); break; } pthread_mutex_unlock(&M); return r; }
 static void mc_put(const char *k, const char *s) { pthread_mutex_lock(&M); MC *c = &MCache[mcNext++ % 48]; free(c->json); cpy(c->key, sizeof c->key, k); c->json = strdup(s); c->at = time(NULL); pthread_mutex_unlock(&M); }
 static cJSON *meta(const char *type, const char *id) {
-  int tv = !strcmp(type, "series"); if (!imdb_ok(id)) return NULL;
+  int tv = !strcmp(type, "series"); if (!title_ok(id)) return NULL;
   char l[16], l2[8]; lang_of(l, sizeof l, l2, sizeof l2);
-  int tid = find_tmdb(id, tv); if (!tid) return NULL;
+  int tid = tmdb_id_of(id) ? tmdb_id_of(id) : find_tmdb(id, tv); if (!tid) return NULL;
   char p[400]; snprintf(p, sizeof p, "/%s/%d?language=%s&append_to_response=credits,videos,images,external_ids&include_image_language=%s,en,null&include_video_language=%s,en", tv ? "tv" : "movie", tid, l, l2, l2);
   cJSON *d = get(p); if (!d) return NULL;
   cJSON *o = cJSON_CreateObject(), *m = cJSON_AddObjectToObject(o, "meta");
@@ -226,10 +252,10 @@ char *tmdbcat_http(const char *path) {
 
 /* ---- what the IPTV matching needs: a title's TMDB id, year and its names ---- */
 int tmdbcat_titles(const char *type, const char *imdb, TmdbTitles *out) {
-  memset(out, 0, sizeof *out); int tv = !strcmp(type, "series"); if (!imdb_ok(imdb)) return 0;
+  memset(out, 0, sizeof *out); int tv = !strcmp(type, "series"); if (!title_ok(imdb)) return 0;
   static struct { char key[24]; TmdbTitles t; time_t at; } C[64]; static int cn; char k[24]; snprintf(k, sizeof k, "%c%s", tv ? 's' : 'm', imdb);
   pthread_mutex_lock(&M); for (int i = 0; i < 64; i++) if (!strcmp(C[i].key, k) && time(NULL) - C[i].at < 86400) { *out = C[i].t; pthread_mutex_unlock(&M); return 1; } pthread_mutex_unlock(&M);
-  int id = find_tmdb(imdb, tv); if (!id) return 0; out->tmdb = id;
+  int id = tmdb_id_of(imdb) ? tmdb_id_of(imdb) : find_tmdb(imdb, tv); if (!id) return 0; out->tmdb = id;
   char l[16], l2[8]; lang_of(l, sizeof l, l2, sizeof l2); char p[200];
   snprintf(p, sizeof p, "/%s/%d?language=%s&append_to_response=translations", tv ? "tv" : "movie", id, l); cJSON *d = get(p); if (!d) return 0;
   cpy(out->name[0], sizeof out->name[0], js_str(d, tv ? "name" : "title", "")); cpy(out->name[1], sizeof out->name[1], js_str(d, tv ? "original_name" : "original_title", ""));

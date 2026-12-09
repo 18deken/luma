@@ -416,7 +416,7 @@ static cJSON *manifest(void) {
   cJSON_AddStringToObject(m, "description", "Luma: your Xtream accounts' films and series as sources (on this device only)");
   cJSON_AddItemToArray(cJSON_AddArrayToObject(m, "resources"), cJSON_CreateString("stream"));
   cJSON *t = cJSON_AddArrayToObject(m, "types"); cJSON_AddItemToArray(t, cJSON_CreateString("movie")); cJSON_AddItemToArray(t, cJSON_CreateString("series"));
-  cJSON_AddItemToArray(cJSON_AddArrayToObject(m, "idPrefixes"), cJSON_CreateString("tt")); cJSON_AddArrayToObject(m, "catalogs");
+  { cJSON *ip = cJSON_AddArrayToObject(m, "idPrefixes"); cJSON_AddItemToArray(ip, cJSON_CreateString("tt")); cJSON_AddItemToArray(ip, cJSON_CreateString("tmdb:")); } cJSON_AddArrayToObject(m, "catalogs");
   return m; }
 /* a series' episodes, read from the account when asked (the last 24 kept) */
 typedef struct { char key[64]; cJSON *j; } Info; static Info IC[24]; static int icNext;
@@ -443,7 +443,7 @@ static void add_stream(cJSON *sa, const char *base, const char *user, const char
   cJSON *bh = cJSON_AddObjectToObject(s, "behaviorHints"); cJSON_AddBoolToObject(bh, "notWebReady", 1); { char g[48]; snprintf(g, sizeof g, "iptv-%s", src); cJSON_AddStringToObject(bh, "bingeGroup", g); } cJSON_AddItemToArray(sa, s); }
 static cJSON *streams(const char *type, const char *id) {
   cJSON *o = cJSON_CreateObject(), *sa = cJSON_AddArrayToObject(o, "streams"); int series = !strcmp(type, "series");
-  char imdb[24]; int se = -1, ep = -1; { const char *c = strchr(id, ':'); size_t L = c ? (size_t)(c - id) : strlen(id); if (L >= sizeof imdb) return o; memcpy(imdb, id, L); imdb[L] = 0; if (c && sscanf(c + 1, "%d:%d", &se, &ep) != 2) return o; }
+  char imdb[24]; int se = -1, ep = -1; { const char *from = !strncmp(id, "tmdb:", 5) ? id + 5 : id; const char *c = strchr(from, ':'); size_t L = c ? (size_t)(c - id) : strlen(id); if (L >= sizeof imdb) return o; memcpy(imdb, id, L); imdb[L] = 0; if (c && sscanf(c + 1, "%d:%d", &se, &ep) != 2) return o; } /* ("tt123:1:2", or "tmdb:45:1:2" for a title without an IMDb id) */
   if (series && (se < 0 || ep < 0)) return o;
   if (!iptv_vod_any()) return o;
   TmdbTitles tt; if (!tmdbcat_titles(type, imdb, &tt)) return o;
