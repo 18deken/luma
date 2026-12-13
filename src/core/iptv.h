@@ -18,6 +18,7 @@ void iptv_tick(void);                   /* main thread, once a frame (from live_
 unsigned iptv_gen(void);                /* goes up whenever the channels change */
 int  iptv_groups(void);                 /* groups of channels loaded, over every source that is on */
 int  iptv_group(int g, const char **title, const LiveCh **ch); /* one of them: its channel count */
+const char *iptv_group_src(int g, const char **raw); /* the list a group comes from (its id), and the group's own name there */
 int  iptv_is(const char *id);           /* a channel of ours ("iptv:...") */
 unsigned iptv_streams(const char *id, StreamPartCb part, StreamDoneCb done, void *ud); /* its stream, answered on the next frame */
 void iptv_refresh(int force);         /* 0: the daily fetch when due; 1: due or new lists; 2: every list now */

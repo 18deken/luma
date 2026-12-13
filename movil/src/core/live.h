@@ -23,6 +23,12 @@ int  live_type(const char *type);            /* "tv" or "channel" */
 void live_refresh(int force);                /* the live catalogs asked again (at most every 10 minutes unless forced) */
 int  live_catalogs(void);                    /* how many live catalogs the installed addons have */
 int  live_catalog(int i, const char **title, const LiveCh **ch); /* one of them as it stands: its channel count (-1: no such catalog) */
+/* Luma: the IPTV list watched (several lists: one at a time, or all of them) */
+const char *live_list(void);                 /* its id, "" every list */
+int  live_lists(char ids[][12], char names[][64], int max); /* the lists that are on */
+void live_list_set(const char *id);          /* "" every list */
+void live_list_next(void);                   /* every list, then each, then every list again */
+const char *live_list_label(char *buf, size_t cap); /* the picked one's name, or "All lists" */
 
 /* starting a channel: from (the list it was picked in) becomes the line-up (NULL: the one kept, else the band, else
    its catalog); zap: from the player (the picture playing stays until the new one is found) */

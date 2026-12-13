@@ -27,7 +27,7 @@
 
 typedef struct { char id[12], kind[8], name[64], url[1024], user[128], pass[128], epg[1024]; int on, n, err, busy, guide; long long at, tried; } Src; /* at: when its files were last fetched; tried: the last try (a failed one is not tried again for 30 min) */ /* epg: a guide address of its own (else the list's own, or Xtream's); guide: programmes found */
 /* err: 0 fine, 1 no answer (network), 2 the server said no (HTTP), 3 no channels in it, 4 the account was refused */
-typedef struct { char title[96]; LiveCh *ch; char **url, **ekey; int n, cap; } Grp; /* ekey: the channel's guide id (tvg-id, epg_channel_id) */
+typedef struct { char title[96], src[12], raw[96]; LiveCh *ch; char **url, **ekey; int n, cap; } Grp; /* src, raw: the list it comes from and its own name there (the picker of lists) */ /* ekey: the channel's guide id (tvg-id, epg_channel_id) */
 typedef struct { int ch; long long start, stop; char title[100]; } Prog;
 typedef struct { Grp *g; int ng, cap, total;
   int nch, *chG, *chK, *hs, hcap;        /* every channel by one flat index, and its id -> that index */
@@ -252,7 +252,7 @@ static int load_channels(const Src *src, Set *out, int multi, long long *at, cha
   static __thread char line[8192]; int n = 0, last = -1; char *F[8];
   while (gzgets(f, line, sizeof line)) { int k = split_tabs(line, F, 8);
     if (F[0][0] == 'H' && k >= 5) { if (at) *at = atoll(F[1]); if (guide) copy(guide, gcap, F[4]); }
-    else if (F[0][0] == 'C' && k >= 7) { char gt[96]; group_title(gt, sizeof gt, src, F[1], multi); n += add_ch(out, &last, gt, F[2], F[3], F[4], F[5], F[6]); } }
+    else if (F[0][0] == 'C' && k >= 7) { char gt[96]; group_title(gt, sizeof gt, src, F[1], multi); if (add_ch(out, &last, gt, F[2], F[3], F[4], F[5], F[6])) { n++; Grp *g = &out->g[last]; if (!g->src[0]) { copy(g->src, sizeof g->src, src->id); copy(g->raw, sizeof g->raw, F[1][0] ? F[1] : "Other"); } } } }
   gzclose(f); return n; }
 /* its guide: "P channelId start stop title" */
 static void save_epg(const Src *src, const Set *t) {
@@ -288,6 +288,7 @@ static void *worker(void *arg) {
   for (;;) {
     Src list[MAXSRC]; pthread_mutex_lock(&SM); int n = nS, mode = wantMode; wantMode = 0; want = 0; memcpy(list, S, sizeof(Src) * (size_t)n); pthread_mutex_unlock(&SM);
     from_disk(list, n); vod_from_disk(list, n); /* (the channels show now; the films and series are found from now) */
+    pthread_mutex_lock(&SM); for (int i = 0; i < n; i++) for (int k = 0; k < nS; k++) if (!strcmp(S[k].id, list[i].id)) list[i].at = S[k].at; pthread_mutex_unlock(&SM); /* (when each was fetched, as its files say: read before deciding what is due) */
     long long due = last_daily(), now = (long long)time(NULL); int go[MAXSRC] = { 0 }, ngo = 0;
     for (int i = 0; i < n; i++) if (list[i].on && (mode == 2 || (mode == 1 && list[i].at < due && now - list[i].tried > 1800))) { go[i] = 1; ngo++; }
     if (ngo) {
@@ -391,6 +392,7 @@ int iptv_epg_lines(const char *id, char *nowLine, size_t ncap, float *progress, 
   return got; }
 int iptv_groups(void) { return cur.ng; }
 int iptv_group(int g, const char **title, const LiveCh **ch) { if (g < 0 || g >= cur.ng) return -1; if (title) *title = cur.g[g].title; if (ch) *ch = cur.g[g].ch; return cur.g[g].n; }
+const char *iptv_group_src(int g, const char **raw) { if (g < 0 || g >= cur.ng) return ""; if (raw) *raw = cur.g[g].raw[0] ? cur.g[g].raw : cur.g[g].title; return cur.g[g].src; }
 int iptv_is(const char *id) { return id && !strncmp(id, "iptv:", 5); }
 int iptv_count(void) { pthread_mutex_lock(&SM); int n = nS; pthread_mutex_unlock(&SM); return n; }
 

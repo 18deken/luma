@@ -26,7 +26,7 @@
 #include <strings.h>
 #include <math.h>
 
-#define MAXTAB 70
+#define MAXTAB 1600 /* (Luma: several IPTV lists bring hundreds of categories) */
 #define COLS 6
 #define TW 252.0f
 #define TH 142.0f
@@ -38,7 +38,7 @@
 #define PW 776.0f
 #define PH 436.5f
 
-typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n; } Tab; /* p: the tab's channels (pointing at the catalogs', or at own: the pinned and recent ones) */
+typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n, pick; } Tab; /* pick: Luma's picker of IPTV lists (OK: the next list) */ /* p: the tab's channels (pointing at the catalogs', or at own: the pinned and recent ones) */
 static struct {
   int open, inPlayer, zone; /* zone 0 the grid, 1 the tabs */ Tab tab[MAXTAB]; int ntab, cur, idx; double focusAt, openAt; int tunedFor; char playing[SB_ID];
   int liveN; Tween a, gridY, tabX, ring; Timer1 swap; double introAt; /* introAt: the switch-on, opened from Home */ int okDown, holdFired; double okAt; /* over the picture: OK held on a channel (the player's keys come here) */ int ptrHold; float tabPx[MAXTAB], tabW[MAXTAB]; int partial; Tween selX, selW; int selSet; int leaving; double leaveAt; /* leaving: a channel picked from Home, the hub stays until the player's art covers it */ /* sel: the chosen tab's pill, gliding */
@@ -80,6 +80,7 @@ static void build(void) {
   char keepTab[96] = "", keepId[SB_ID] = ""; if (H.ntab && H.cur < H.ntab) { snprintf(keepTab, sizeof keepTab, "%s", H.tab[H.cur].name); if (H.idx < H.tab[H.cur].n) snprintf(keepId, sizeof keepId, "%s", H.tab[H.cur].p[H.idx]->id); }
   for (int i = 0; i < H.ntab; i++) tab_free(&H.tab[i]); H.ntab = 0;
   int tot = 0; for (int c = 0; c < live_catalogs(); c++) { int n = live_catalog(c, NULL, NULL); if (n > 0) tot += n; }
+  { char ids[12][12], nm[12][64]; int nl = live_lists(ids, nm, 12); if (nl >= 2 && H.ntab < MAXTAB) { Tab *t = &H.tab[H.ntab++]; memset(t, 0, sizeof *t); char lb[80]; live_list_label(lb, sizeof lb); snprintf(t->name, sizeof t->name, "%s: %s", T("List"), lb); t->pick = 1; } } /* Luma: which IPTV list */
   Tab *all = tab_new(T("All channels"), tot); /* every catalog's channels, catalog after catalog (pointers: nothing copied) */
   if (all) for (int c = 0; c < live_catalogs(); c++) { const LiveCh *ch; int n = live_catalog(c, NULL, &ch); for (int i = 0; i < n; i++) all->p[all->n++] = &ch[i]; }
   int allAt = all ? H.ntab - 1 : -1;
@@ -88,7 +89,7 @@ static void build(void) {
   for (int c = 0; c < live_catalogs(); c++) { const char *tt; const LiveCh *ch; char b[96]; int n = live_catalog(c, &tt, &ch); if (n <= 0) continue; Tab *t = tab_new(short_name(tt, b, sizeof b), n); if (t) for (int i = 0; i < n; i++) t->p[t->n++] = &ch[i]; }
   if (allAt >= 0 && H.tab[allAt].n > 1) { Tab *az = tab_new("A–Z", H.tab[allAt].n); if (az) { memcpy(az->p, H.tab[allAt].p, sizeof(LiveCh *) * (size_t)H.tab[allAt].n); az->n = H.tab[allAt].n; qsort(az->p, (size_t)az->n, sizeof(LiveCh *), cmp_name); } }
   H.liveN = tot;
-  H.cur = 0; H.idx = 0; for (int i = 0; i < H.ntab; i++) if (keepTab[0] && !strcmp(H.tab[i].name, keepTab)) H.cur = i;
+  H.cur = H.ntab > 1 && H.tab[0].pick ? 1 : 0; H.idx = 0; for (int i = 0; i < H.ntab; i++) if (keepTab[0] && (!strcmp(H.tab[i].name, keepTab) || (H.tab[i].pick && !strncmp(keepTab, T("List"), strlen(T("List")))))) H.cur = i;
   if (keepId[0] && H.cur < H.ntab) for (int i = 0; i < H.tab[H.cur].n; i++) if (!strcmp(H.tab[H.cur].p[i]->id, keepId)) { H.idx = i; break; }
   if (!keepId[0] && H.playing[0] && H.cur < H.ntab) for (int i = 0; i < H.tab[H.cur].n; i++) if (!strcmp(H.tab[H.cur].p[i]->id, H.playing)) { H.idx = i; break; } /* opened over a channel: on it */
 }
@@ -155,6 +156,7 @@ int hub_key(int k) {
   if (k == K_GREEN) { const LiveCh *f = focused(); if (f) { Item one; live_item(f, &one); const Item *it = &one; int on = !live_pinned(it->id); live_pin(it, on); toast(T(on ? "Added to favorites" : "Removed from favorites"), 1600, NULL); sound_play(SND_TOGGLE); build(); } return 1; }
   if (H.zone == 1) { /* the tabs */
     if (k == K_LEFT || k == K_RIGHT) { int d = app_mirror_key(k) == K_RIGHT ? 1 : -1; if (H.cur + d >= 0 && H.cur + d < H.ntab) { H.cur += d; H.idx = 0; tween_set(&H.gridY, 0); timer_start(&H.swap, 0.6f); focus_moved(); sound_focus(); } return 1; }
+    if (tb && tb->pick && k == K_OK) { live_list_next(); build(); sound_play(SND_TOGGLE); return 1; } /* Luma: the next IPTV list (every list, each one, every list again) */
     if (k == K_DOWN || k == K_OK) { if (n) { H.zone = 0; focus_moved(); } return 1; }
     return 1; }
   int i0 = H.idx;
@@ -169,7 +171,7 @@ int hub_key(int k) {
   return 1;
 }
 static void tile_focus(int i, int b) { (void)b; if (!H.open) return; if (H.zone != 0 || H.idx != i) { H.zone = 0; H.idx = i; H.focusAt = app_now(); H.tunedFor = -1; H.ptrHold = 1; } }
-static void tab_pick(int i, int b) { (void)b; if (!H.open || i >= H.ntab) return; if (H.cur != i) { H.cur = i; H.idx = 0; tween_set(&H.gridY, 0); timer_start(&H.swap, 0.6f); } H.zone = 1; }
+static void tab_pick(int i, int b) { (void)b; if (!H.open || i >= H.ntab) return; if (H.tab[i].pick && H.cur == i) { live_list_next(); build(); H.zone = 1; return; } if (H.cur != i) { H.cur = i; H.idx = 0; tween_set(&H.gridY, 0); timer_start(&H.swap, 0.6f); } H.zone = 1; }
 
 /* ---- tick ---- */
 void hub_tick(float dt) {
@@ -315,7 +317,7 @@ static void hub_draw_body(void) {
      them, that pill fills with the accent. Each name carries its count, fainter */
   { float x = 120 + H.tabX.v, ty = 574, th = 50; gfx_clip_push(80, ty - 24, SB_W - 160, th + 48); int fz = H.zone == 1; float dt = app_dt(); (void)dt;
     float wsel = 0, xsel = 0;
-    for (int i = 0; i < H.ntab; i++) { char cn[16]; snprintf(cn, sizeof cn, "%d", H.tab[i].n); float nw = text_width(H.tab[i].name, 22, 700, 0), cw = text_width(cn, 19, 600, 0.4f), w = 26 + nw + 10 + cw + 26;
+    for (int i = 0; i < H.ntab; i++) { char cn[16]; if (H.tab[i].pick) snprintf(cn, sizeof cn, "\xc2\xbb"); else snprintf(cn, sizeof cn, "%d", H.tab[i].n); float nw = text_width(H.tab[i].name, 22, 700, 0), cw = text_width(cn, 19, 600, 0.4f), w = 26 + nw + 10 + cw + 26;
       H.tabPx[i] = x - H.tabX.v; H.tabW[i] = w; if (i == H.cur) { xsel = x; wsel = w; } x += w + 8; }
     /* each pill keeps its own place and width from frame to frame, found again by its name (in a copy of last frame's:
        the list is rewritten as it goes): one just added (Favorites, Recent) opens from nothing where it goes, its
@@ -343,7 +345,7 @@ static void hub_draw_body(void) {
       gfx_opacity_pop(); }
     for (int i = 0; i < H.ntab; i++) { float d = 0.1 + 0.03 * i, k = in_k(d > 0.5 ? 0.5 : d, 0.4) * tA[i]; if (k <= 0.003f) continue; float px = tX[i] + H.tabX.v, w = tW[i];
       if (px > SB_W || px + w < 0) { hit_add(px, ty, w, th, tab_pick, NULL, i, 0); continue; }
-      int sel = i == H.cur; uint32_t tc = sel && fz ? ACC_FG : sel ? WHITE_A(255) : WHITE_A(150); char cn[16]; snprintf(cn, sizeof cn, "%d", H.tab[i].n);
+      int sel = i == H.cur; uint32_t tc = sel && fz ? ACC_FG : sel ? WHITE_A(255) : WHITE_A(150); char cn[16]; if (H.tab[i].pick) snprintf(cn, sizeof cn, "\xc2\xbb"); else snprintf(cn, sizeof cn, "%d", H.tab[i].n);
       gfx_opacity_push(k); gfx_offset_push(0, 12 * (1 - k)); float ly = ty + th / 2 - text_line_height(22) / 2;
       float nw = text_draw(H.tab[i].name, px + 26, ly, 22, 700, tc, 0, 0, ALIGN_LEFT);
       text_draw(cn, px + 26 + nw + 10, ty + th / 2 - text_line_height(19) / 2, 19, 600, col_alpha(tc, sel ? 0.62f : 0.5f), 0.4f, 0, ALIGN_LEFT);

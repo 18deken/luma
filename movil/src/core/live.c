@@ -20,7 +20,7 @@
 int live_type(const char *type) { return type && (!strcmp(type, "tv") || !strcmp(type, "channel")); }
 
 /* ---- the channels: every live catalog's list ---- */
-#define MAXCAT 400 /* (Luma: an IPTV account brings a catalog per category, often a hundred and more) */
+#define MAXCAT 1500 /* (Luma: an IPTV account brings a catalog per category, often a hundred and more; four accounts, five hundred and more) */
 /* a channel kept small (thousands of them: a full card's fields would be megabytes), made into a card when it is used */
 static struct { CatalogDef def; LiveCh *ch; int n, cap, skip; } cats[MAXCAT]; /* skip: where the next page starts */ static int ncat; static unsigned catGen; static double catAt = -1e9;
 static double now_s(void) { return SDL_GetTicks() / 1000.0; }
@@ -58,13 +58,16 @@ void live_refresh(int force) {
   static CatalogDef all[128]; static unsigned lastSig; int n = sb_home_defs(all, 128), k = 0;
   unsigned sig = 2166136261u; for (int i = 0; i < n; i++) if (live_type(all[i].type)) for (const char *p = all[i].url; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; /* (the live catalogs the addons offer now) */
   sig = (sig ^ iptv_gen()) * 16777619u; /* (and the IPTV lists as they stand: new channels from them rebuild the list) */
+  { const char *ls = live_list(); for (const char *p = ls; *p; p++) sig = (sig ^ (unsigned char)*p) * 16777619u; } /* (and the list picked) */
   if (!force && now_s() - catAt < 600 && sig == lastSig) return; /* (asked again every 10 minutes, or at once when the addons changed: one turned off or removed takes its channels with it) */
   lastSig = sig; catAt = now_s(); catGen++;
   for (int i = 0; i < n && k < 64; i++) if (live_type(all[i].type)) { /* (the addons' catalogs: 64 at most, their answers keep k in 6 bits) */
     if (k >= ncat || strcmp(cats[k].def.url, all[i].url)) cats[k].n = 0;
     cats[k].def = all[i]; if (ncat < k + 1) ncat = k + 1; /* (a cached answer comes back at once, inside the call) */ sb_catalog_url(all[i].url, all[i].type, 500, on_cat, ctok(k)); k++; }
   /* Luma: the IPTV lists' groups after the addons' catalogs, each a catalog of its own (their channels copied in) */
+  const char *pick = live_list();
   for (int g = 0, ng = iptv_groups(); g < ng && k < MAXCAT; g++) { const char *t = NULL; const LiveCh *ch = NULL; int cn = iptv_group(g, &t, &ch); if (cn <= 0) continue;
+    if (*pick) { const char *raw = NULL; if (strcmp(iptv_group_src(g, &raw), pick)) continue; t = raw; } /* (one list picked: its groups only, by their own names) */
     LiveCh *cp = malloc(sizeof(LiveCh) * (size_t)cn); if (!cp) continue; memcpy(cp, ch, sizeof(LiveCh) * (size_t)cn);
     if (k < ncat) free(cats[k].ch); memset(&cats[k], 0, sizeof cats[k]);
     snprintf(cats[k].def.title, sizeof cats[k].def.title, "%s", t ? t : "IPTV"); snprintf(cats[k].def.type, sizeof cats[k].def.type, "tv"); snprintf(cats[k].def.url, sizeof cats[k].def.url, "iptv://%u/%d", iptv_gen(), g);
@@ -73,6 +76,20 @@ void live_refresh(int force) {
   ncat = k;
 }
 int live_catalogs(void) { return ncat; }
+/* Luma: the IPTV list to watch (kept on this device): "" every list; an id that is no longer on counts as every list */
+static int lists_on(char ids[][12], char names[][64], int max) {
+  char *js = iptv_list_json(); cJSON *a = js ? cJSON_Parse(js) : NULL; free(js); const cJSON *o; int n = 0;
+  if (a) cJSON_ArrayForEach(o, a) { if (n >= max) break; if (!js_num(o, "on", 1)) continue; snprintf(ids[n], 12, "%s", js_str(o, "id", "")); snprintf(names[n], 64, "%s", js_str(o, "name", "")); n++; }
+  cJSON_Delete(a); return n; }
+const char *live_list(void) { static char cur[16]; static double at = -1; static char was[16]; const char *v = store_get("liveList", ""); if (!*v) return "";
+  if (now_s() - at < 1 && !strcmp(was, v)) return cur; at = now_s(); snprintf(was, sizeof was, "%s", v); cur[0] = 0; /* (checked once a second) */
+  char ids[12][12], nm[12][64]; int n = lists_on(ids, nm, 12); for (int i = 0; i < n; i++) if (!strcmp(ids[i], v)) { snprintf(cur, sizeof cur, "%s", v); return cur; } return cur; }
+int live_lists(char ids[][12], char names[][64], int max) { return lists_on(ids, names, max); }
+void live_list_set(const char *id) { store_set("liveList", id ? id : "");  fprintf(stderr, "[live] list picked: %s\n", id && *id ? id : "all"); live_refresh(1); }
+const char *live_list_label(char *buf, size_t cap) { const char *c = live_list(); char ids[12][12], nm[12][64]; int n = lists_on(ids, nm, 12); const char *name = T("All lists");
+  for (int i = 0; i < n; i++) if (*c && !strcmp(ids[i], c)) name = nm[i]; snprintf(buf, cap, "%s", name); return buf; }
+void live_list_next(void) { const char *c = live_list(); char ids[12][12], nm[12][64]; int n = lists_on(ids, nm, 12); if (n < 2) return; int at = -1; for (int i = 0; i < n; i++) if (!strcmp(ids[i], c)) at = i;
+  live_list_set(at + 1 < n ? ids[at + 1] : ""); } /* (every list, then each one, then every list again) */
 int live_catalog(int i, const char **title, const LiveCh **ch) { if (i < 0 || i >= ncat) return -1; if (title) *title = cats[i].def.title; if (ch) *ch = cats[i].ch; return cats[i].n; }
 
 /* ---- recent and pinned (kept on this TV: liveRecent, livePins; each an entry with what a card needs) ---- */

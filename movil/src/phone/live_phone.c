@@ -91,8 +91,8 @@ static void state_mark(const char *id, float x, float y, float r, int playing) {
   gfx_opacity_pop(); }
 
 /* ---- the catalogs as tabs (pointing at core's channels; the favourites and recent ones their own small copies) ---- */
-#define MAXTAB 70
-typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n; } Tab;
+#define MAXTAB 1600 /* (Luma: several IPTV lists bring hundreds of categories) */
+typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n, pick; } Tab; /* pick: Luma's picker of IPTV lists (a tap: the lists) */
 static Tab tab[MAXTAB]; static int ntab, tabTot; static unsigned tabSig;
 static void tab_free(Tab *t) { free(t->p); free(t->own); memset(t, 0, sizeof *t); }
 static Tab *tab_new(const char *name, int n) { if (ntab >= MAXTAB || n <= 0) return NULL; Tab *t = &tab[ntab]; memset(t, 0, sizeof *t); t->p = malloc(sizeof(LiveCh *) * (size_t)n); if (!t->p) return NULL; snprintf(t->name, sizeof t->name, "%s", name); ntab++; return t; }
@@ -110,7 +110,9 @@ static unsigned kept_sig(void) { /* the favourites and recent ones as they are: 
   itemlist_clear(&p); itemlist_clear(&r); return h; }
 static void tabs_build(void) {
   for (int i = 0; i < ntab; i++) tab_free(&tab[i]); ntab = 0;
-  int tot = all_total(); Tab *all = tab_new(T("All channels"), tot);
+  int tot = all_total();
+  { char ids[12][12], nm[12][64]; int nl = live_lists(ids, nm, 12); if (nl >= 2 && ntab < MAXTAB) { Tab *t = &tab[ntab++]; memset(t, 0, sizeof *t); char lb[80]; live_list_label(lb, sizeof lb); snprintf(t->name, sizeof t->name, "%s: %s", T("List"), lb); t->pick = 1; } } /* Luma: which IPTV list */
+  Tab *all = tab_new(T("All channels"), tot);
   if (all) for (int c = 0; c < live_catalogs(); c++) { const LiveCh *ch; int n = live_catalog(c, NULL, &ch); for (int i = 0; i < n; i++) all->p[all->n++] = &ch[i]; }
   int allAt = all ? ntab - 1 : -1;
   ItemList p; if (live_pins(&p)) tab_items(T("Favorites"), &p); itemlist_clear(&p);
@@ -137,7 +139,7 @@ typedef struct { Tween x, w; int set; float px[MAXTAB], pw[MAXTAB], ax[MAXTAB], 
 static float pills_draw(Pills *P, float x0, float y, float w, Scroll *s, int cur, HitFn pick, float k) {
   const float th = 66; float x = x0 + 4 - s->pos, tot = 0; ph_drag(x0, y, w, th, s, 0);
   float gk = clampf(phDt * 12, 0, 1); Pills old; memcpy(&old, P, sizeof old); /* (each found by its name among last frame's: none overwritten before it is looked up) */
-  for (int i = 0; i < ntab; i++) { char cn[16]; snprintf(cn, sizeof cn, "%d", tab[i].n); float pw = 26 + text_width(tab[i].name, 26, 700, 0) + 10 + text_width(cn, 21, 600, 0.4f) + 26; P->px[i] = x - x0 + s->pos; P->pw[i] = pw; tot += pw + 10; x += pw + 10;
+  for (int i = 0; i < ntab; i++) { char cn[16]; if (tab[i].pick) snprintf(cn, sizeof cn, "\xc2\xbb"); else snprintf(cn, sizeof cn, "%d", tab[i].n); float pw = 26 + text_width(tab[i].name, 26, 700, 0) + 10 + text_width(cn, 21, 600, 0.4f) + 26; P->px[i] = x - x0 + s->pos; P->pw[i] = pw; tot += pw + 10; x += pw + 10;
     int same = !strncmp(P->nm[i], tab[i].name, 23); if (!P->set) { P->ax[i] = P->px[i]; P->aw[i] = pw; P->in[i] = 1; } else if (!same) { int from = -1; for (int j = 0; j < MAXTAB; j++) if (!strncmp(old.nm[j], tab[i].name, 23)) { from = j; break; } if (from >= 0 && from != i) { float fx = old.ax[from], fw = old.aw[from], fi = old.in[from]; P->ax[i] = fx; P->aw[i] = fw; P->in[i] = fi; } else { P->ax[i] = P->px[i]; P->aw[i] = 0; P->in[i] = 0; } } /* (a new one: it opens from nothing where it goes, its words coming in as it widens) */
     snprintf(P->nm[i], sizeof P->nm[i], "%.23s", tab[i].name); P->ax[i] += (P->px[i] - P->ax[i]) * gk; P->aw[i] += (pw - P->aw[i]) * gk; P->in[i] += (1 - P->in[i]) * clampf(phDt * 8, 0, 1); } /* (each glides from where it was) */
   s->max = tot - 10 + 8 - w; if (s->max < 0) s->max = 0; scroll_tick(s);
@@ -147,7 +149,7 @@ static float pills_draw(Pills *P, float x0, float y, float w, Scroll *s, int cur
     else { if (fabsf(P->x.to - P->px[cur]) > 0.5f) tween_to(&P->x, P->px[cur], 0.3f, EASE_WEB); if (fabsf(P->w.to - P->pw[cur]) > 0.5f) tween_to(&P->w, P->pw[cur], 0.3f, EASE_WEB); }
     tween_tick(&P->x, phDt); tween_tick(&P->w, phDt); lglass_accent(x0 + P->x.v - s->pos, y, P->w.v, th, th / 2, 1); }
   for (int i = 0; i < ntab; i++) { float px = x0 + P->ax[i] - s->pos; if (px > x0 + w || px + P->pw[i] < x0) continue;
-    float c = cur >= 0 && cur < ntab ? clampf(1 - fabsf(P->px[i] - P->x.v) / (P->pw[i] > 1 ? P->pw[i] : 1), 0, 1) : 0; uint32_t tc = col_mix(WHITE_A(200), ACC_FG, c); char cn[16]; snprintf(cn, sizeof cn, "%d", tab[i].n);
+    float c = cur >= 0 && cur < ntab ? clampf(1 - fabsf(P->px[i] - P->x.v) / (P->pw[i] > 1 ? P->pw[i] : 1), 0, 1) : 0; uint32_t tc = col_mix(WHITE_A(200), ACC_FG, c); char cn[16]; if (tab[i].pick) snprintf(cn, sizeof cn, "\xc2\xbb"); else snprintf(cn, sizeof cn, "%d", tab[i].n);
     float ti = P->in[i] * P->in[i] * clampf(P->aw[i] / (P->pw[i] > 1 ? P->pw[i] : 1), 0, 1); gfx_opacity_push(ti); gfx_clip_push(px, y - 4, P->aw[i], th + 8);
     float nw = text_draw(tab[i].name, px + 26, y + th / 2 - text_line_height(26) / 2.0f, 26, 700, tc, 0, 0, ALIGN_LEFT);
     text_draw(cn, px + 26 + nw + 10, y + th / 2 - text_line_height(21) / 2.0f, 21, 600, col_alpha(tc, 0.6f), 0.4f, 0, ALIGN_LEFT); gfx_clip_pop(); gfx_opacity_pop();
@@ -166,7 +168,13 @@ static void pg_watch(void) {
   const LiveCh *c = pg_sel(); if (!c) return; const Tab *t = pg_tab(); int i = tab_find(PG.cur, c->id);
   pplat_haptic_k(HK_TICK, 0.6f);
   if (t && i >= 0) live_start_list(t->p, t->n, i, 0); else { Item it; live_item(c, &it); live_start(&it, NULL, 0, 0); } }
-static void pg_tab_pick(int i, int b) { (void)b; if (i < 0 || i >= ntab || i == PG.cur) return; PG.cur = i; PG.swapAt = app_now(); pplat_haptic_k(HK_TICK, 0.4f);
+/* Luma: the IPTV lists to pick from (every list first) */
+static char pickIds[13][12];
+static void list_chosen(int i) { if (i < 0 || i > 12) return; live_list_set(pickIds[i]); tabs_build(); PG.cur = ntab > 1 && tab[0].pick ? 1 : 0; PG.v.pos = 0; PG.sel[0] = 0; if (PG.cur < ntab && tab[PG.cur].n) snprintf(PG.sel, sizeof PG.sel, "%s", tab[PG.cur].p[0]->id); pplat_haptic_k(HK_PICK, 0.7f); }
+static void lists_open(void) { char ids[12][12], nm[12][64]; int n = live_lists(ids, nm, 12); const char *L[13]; int cur = 0; const char *c = live_list();
+  pickIds[0][0] = 0; L[0] = T("All lists"); for (int i = 0; i < n; i++) { snprintf(pickIds[i + 1], 12, "%s", ids[i]); static char nb[12][64]; snprintf(nb[i], 64, "%s", nm[i]); L[i + 1] = nb[i]; if (*c && !strcmp(c, ids[i])) cur = i + 1; }
+  choices_open(T("IPTV list"), L, n + 1, cur, list_chosen); }
+static void pg_tab_pick(int i, int b) { (void)b; if (i >= 0 && i < ntab && tab[i].pick) { lists_open(); return; } if (i < 0 || i >= ntab || i == PG.cur) return; PG.cur = i; PG.swapAt = app_now(); pplat_haptic_k(HK_TICK, 0.4f);
   float gy = PG.lastTop; if (PG.v.pos > gy) PG.v.pos = gy; PG.v.vel = 0; /* (the new list from its top, the pills where they were) */
   if (tab_find(i, PG.sel) < 0 && tab[i].n) pg_select(tab[i].p[0]); }
 static char touchId[64]; static double touchAt; /* the tile under the finger: a tap previews it (on lifting), a hold opens its menu and leaves the preview alone */
@@ -191,9 +199,9 @@ static void acts_row(float x, float y, const char *id, int fav) {
 static void pg_enter(const void *params) { (void)params; extern int app_entered_by_swipe; live_refresh(0);
   if (app_entered_by_swipe && ntab) { PG.entered = 1; return; } /* (back to it: as it was) */
   if (!ntab) tabs_build(); else tabs_fresh(&PG.cur);
-  PG.cur = 0; PG.v.pos = 0; PG.v.vel = 0; PG.tv.pos = 0; PG.pl.set = 0; PG.openAt = PG.swapAt = app_now(); PG.entered = 1; PG.sel[0] = 0;
-  if (playing[0] && tab_find(0, playing) >= 0) snprintf(PG.sel, sizeof PG.sel, "%s", playing); else if (ntab && tab[0].n) snprintf(PG.sel, sizeof PG.sel, "%s", tab[0].p[0]->id);
-  fprintf(stderr, "[live] All channels: %d tabs, %d channels\n", ntab, ntab ? tab[0].n : 0); }
+  PG.cur = ntab > 1 && tab[0].pick ? 1 : 0; PG.v.pos = 0; PG.v.vel = 0; PG.tv.pos = 0; PG.pl.set = 0; PG.openAt = PG.swapAt = app_now(); PG.entered = 1; PG.sel[0] = 0;
+  if (playing[0] && tab_find(PG.cur, playing) >= 0) snprintf(PG.sel, sizeof PG.sel, "%s", playing); else if (PG.cur < ntab && tab[PG.cur].n) snprintf(PG.sel, sizeof PG.sel, "%s", tab[PG.cur].p[0]->id);
+  fprintf(stderr, "[live] All channels: %d tabs, %d channels\n", ntab, PG.cur < ntab ? tab[PG.cur].n : 0); }
 static void pg_leave(void) { PG.entered = 0; }
 static float in_k(double delay, double dur) { double t = (app_now() - PG.openAt - delay) / dur; if (t <= 0) return 0; if (t >= 1) return 1; float k = (float)t; return 1 - (1 - k) * (1 - k) * (1 - k); }
 static void pg_tile(const LiveCh *c, float x, float y, float w, float h, int sel, float hold) {
@@ -388,7 +396,7 @@ void ph_live_panel_open(Scroll *list) {
   live_refresh(0); if (!ntab) tabs_build(); else tabs_fresh(&PN.cur);
   if (PN.cur < 0 || PN.cur >= ntab || tab_find(PN.cur, playing) < 0) { PN.cur = 0; for (int i = 0; i < ntab; i++) if (tab_find(i, playing) >= 0) { PN.cur = i; break; } }
   PN.pl.set = 0; int at = tab_find(PN.cur, playing); list->pos = at > 2 ? (at - 1) * 104.0f : 0; list->vel = 0; PN.opened = 1; }
-static void pn_tab(int i, int b) { (void)b; if (i < 0 || i >= ntab) return; PN.cur = i; pplat_haptic_k(HK_TICK, 0.4f); extern void phone_player_list_top(void); phone_player_list_top(); }
+static void pn_tab(int i, int b) { (void)b; if (i >= 0 && i < ntab && tab[i].pick) { lists_open(); return; } if (i < 0 || i >= ntab) return; PN.cur = i; pplat_haptic_k(HK_TICK, 0.4f); extern void phone_player_list_top(void); phone_player_list_top(); }
 static void pn_pick(int i, int b) { (void)b; if (PN.cur >= ntab || i < 0 || i >= tab[PN.cur].n) return; const Tab *t = &tab[PN.cur]; const LiveCh *c = t->p[i];
   extern void phone_player_panel_close(void); pplat_haptic_k(HK_TICK, 0.6f);
   if (is_playing(c->id) && !live_card()->tuning) { phone_player_panel_close(); return; } /* (the one playing: back to it) */
@@ -398,7 +406,7 @@ static void pn_fav(int i, int b) { (void)b; if (PN.cur >= ntab || i < 0 || i >= 
 float ph_live_panel_draw(float px, float top, float pw, float bot, Scroll *tabs, Scroll *list, void (*hit)(float, float, float, float, void (*)(int, int), int, int)) {
   tabs_fresh(&PN.cur); float x = px + 28, w = pw - 56;
   /* the pills (taps through the player's own list of taps) */
-  { const float th = 66; float xx = x - tabs->pos; for (int i = 0; i < ntab; i++) { char cn[16]; snprintf(cn, sizeof cn, "%d", tab[i].n); float tw = 26 + text_width(tab[i].name, 26, 700, 0) + 10 + text_width(cn, 21, 600, 0.4f) + 26; if (xx + tw > x && xx < x + w) hit(xx < x ? x : xx, top, tw, th, pn_tab, i, 0); xx += tw + 10; }
+  { const float th = 66; float xx = x - tabs->pos; for (int i = 0; i < ntab; i++) { char cn[16]; if (tab[i].pick) snprintf(cn, sizeof cn, "\xc2\xbb"); else snprintf(cn, sizeof cn, "%d", tab[i].n); float tw = 26 + text_width(tab[i].name, 26, 700, 0) + 10 + text_width(cn, 21, 600, 0.4f) + 26; if (xx + tw > x && xx < x + w) hit(xx < x ? x : xx, top, tw, th, pn_tab, i, 0); xx += tw + 10; }
     pills_draw(&PN.pl, x, top, w, tabs, PN.cur, NULL, 1); top += th + 20; }
   const Tab *t = PN.cur < ntab ? &tab[PN.cur] : NULL; const float RH = 104, tw = 136, th = tw * 9 / 16; float y = top - list->pos;
   gfx_clip_push(px, top, pw, bot - top);
