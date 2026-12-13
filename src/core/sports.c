@@ -67,13 +67,22 @@ static int ev_cmp(const void *a, const void *b) { const Ev *x = a, *y = b; int o
 static void *worker(void *a) { (void)a;
   static Ev tmp[MAXEV]; int n = 0; time_t now = time(NULL), t0 = now - 86400, t1 = now + 86400; struct tm l0, l1; localtime_r(&t0, &l0); localtime_r(&t1, &l1);
   char d0[12], d1[12]; strftime(d0, sizeof d0, "%Y%m%d", &l0); strftime(d1, sizeof d1, "%Y%m%d", &l1);
-  for (int i = 0; i < NLG; i++) { char url[400]; snprintf(url, sizeof url, "https://site.api.espn.com/apis/site/v2/sports/%s/%s/scoreboard?dates=%s-%s&lang=es&region=mx&limit=200", LG[i].sport, LG[i].league, d0, d1);
-    size_t len = 0; int st = 0; unsigned char *b = net_fetch_sync(url, &len, &st, 15000); cJSON *j = b && st == 200 ? cJSON_Parse((const char *)b) : NULL; free(b);
-    int before = n; parse_league(i, j, tmp, &n); cJSON_Delete(j);
+  char dm[12]; { struct tm lm; localtime_r(&now, &lm); strftime(dm, sizeof dm, "%Y%m%d", &lm); }
+  for (int i = 0; i < NLG; i++) { int before = n, st = 0;
+    /* the three days at once in Spanish; refused (ESPN answers 400 to some leagues' ranges): the plain range, then day by day */
+    for (int a = 0; a < 5; a++) { const char *dd = a < 2 ? NULL : a == 2 ? d0 : a == 3 ? dm : d1; char url[400], dr[24];
+      if (a == 1 && st == 200) break; if (a == 2 && st == 200) break;
+      if (dd) snprintf(dr, sizeof dr, "%s", dd); else snprintf(dr, sizeof dr, "%s-%s", d0, d1);
+      snprintf(url, sizeof url, "https://site.api.espn.com/apis/site/v2/sports/%s/%s/scoreboard?dates=%s%s", LG[i].sport, LG[i].league, dr, a == 0 ? "&lang=es&region=mx&limit=200" : "");
+      size_t len = 0; int s1 = 0; unsigned char *b = net_fetch_sync(url, &len, &s1, 15000); cJSON *j = b && s1 == 200 ? cJSON_Parse((const char *)b) : NULL;
+      if (s1 != 200) fprintf(stderr, "[sports] %s: HTTP %d (try %d)%s%.120s\n", LG[i].name, s1, a, b && len ? ": " : "", b && len ? (const char *)b : "");
+      free(b); if (a == 0 || a == 1 || s1 == 200) st = s1;
+      if (j) { int m0 = n; parse_league(i, j, tmp, &n); for (int k = m0; k < n; k++) for (int q = before; q < m0; q++) if (!strcmp(tmp[q].id, tmp[k].id)) { tmp[k--] = tmp[--n]; break; } } /* (day by day: a game twice, once) */
+      cJSON_Delete(j); }
     /* today's only (local): those of yesterday still on, those of tomorrow out */
     struct tm lt; localtime_r(&now, &lt); lt.tm_hour = lt.tm_min = lt.tm_sec = 0; lt.tm_isdst = -1; long long dayFrom = (long long)mktime(&lt), dayTo = dayFrom + 86400 + 4 * 3600;
     int w = before; for (int k = before; k < n; k++) if ((tmp[k].start >= dayFrom - 3600 && tmp[k].start < dayFrom + 2 * 86400) || tmp[k].state == 1) { tmp[k].day = tmp[k].state != 1 && tmp[k].start >= dayTo ? 1 : 0; tmp[w++] = tmp[k]; } n = w; (void)dayTo; /* (today's, and tomorrow's for the scores' Tomorrow) */
-    if (st != 200) fprintf(stderr, "[sports] %s: HTTP %d\n", LG[i].name, st); }
+    (void)st; }
   qsort(tmp, (size_t)n, sizeof(Ev), ev_cmp);
   pthread_mutex_lock(&M); memcpy(EN, tmp, sizeof(Ev) * (size_t)n); nEN = n; ready = 1; busy = 0; pthread_mutex_unlock(&M);
   fprintf(stderr, "[sports] today: %d games\n", n); return NULL; }

@@ -82,7 +82,8 @@ void live_refresh(int force) {
 static struct { char title[96]; LiveCh *ch; int n; } sc[MAXSC]; static int nsc, sportsOn, scAd; static unsigned scSg, scIg; static double scAt;
 static int addon_chs(void) { int t = 0; for (int i = 0; i < ncat; i++) if (strncmp(cats[i].def.url, "iptv://", 7)) t += cats[i].n; return t; }
 static void name_key(const char *n, char *k, size_t cap);
-static void sc_free(void) { for (int i = 0; i < nsc; i++) free(sc[i].ch); memset(sc, 0, sizeof sc); nsc = 0; }
+static LiveCh *scOld[MAXSC]; /* the last set's channels, freed only at the next change: a page still holding them until its next frame (it rebuilds its tabs then) never reads freed memory */
+static void sc_free(void) { for (int i = 0; i < MAXSC; i++) { free(scOld[i]); scOld[i] = NULL; } for (int i = 0; i < nsc; i++) scOld[i] = sc[i].ch; memset(sc, 0, sizeof sc); nsc = 0; }
 static LiveCh *sc_new(const char *title, int cap) { if (nsc >= MAXSC || cap <= 0) return NULL; sc[nsc].ch = malloc(sizeof(LiveCh) * (size_t)cap); if (!sc[nsc].ch) return NULL; snprintf(sc[nsc].title, sizeof sc[nsc].title, "%s", title); sc[nsc].n = 0; return sc[nsc++].ch; }
 static int sc_has(int c, const char *name) { char a[96], b[96]; name_key(name, a, sizeof a); for (int i = 0; i < sc[c].n; i++) { name_key(sc[c].ch[i].name, b, sizeof b); if (!strcmp(a, b)) return 1; } return 0; }
 static void sc_build(void) {
