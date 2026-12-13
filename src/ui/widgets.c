@@ -1,3 +1,4 @@
+#include "ui/scorecard.h"
 #include "ui/widgets.h"
 #include "ui/palette.h"
 #include "ui/sound.h"
@@ -306,6 +307,8 @@ static void allch_tile(float x, float y, float w, float h) { livewall_card(x, y,
 static int card_body(const Item *it, const CardPrep *cp, float x, float y, float w, float h, int wide, int label, int loadArt) {
   int shown; CardPrep own;
   if (LIVE_IS_HUB(it->id)) { livewall_kind(!strcmp(it->id, LIVE_SPORTS_ID)); allch_tile(x, y, w, h); return 1; }
+  if (!strcmp(it->id, SCORES_ALL_ID)) { scorecard_more(x, y, w, h, sports_today_count(), 0); return 1; } /* Luma: the Scores row's See all */
+  { ScoreCard sc; if (wide && sports_card(it->id, &sc)) { scorecard_draw(&sc, x, y, w, h, 0); sports_scores_seen(); return 1; } } /* Luma: a game, as its score card */
   if (!cp) { card_prep(&own, it, wide, NULL); cp = &own; } /* a card without its own: resolved here, as before */
   card_art(cp->art, x, y, w, h, CARD_R, wide, loadArt, &shown);
   gfx_clip_push(x, y, w, h);

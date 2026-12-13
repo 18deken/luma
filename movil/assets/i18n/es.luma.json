@@ -79,5 +79,10 @@
  "Final": "Final",
  "All lists": "Todas las listas",
  "List": "Lista",
- "IPTV list": "Lista IPTV"
+ "IPTV list": "Lista IPTV",
+ "Scores": "Marcadores",
+ "See all": "Ver todos",
+ "{n} games today": "{n} partidos hoy",
+ "games today": "partidos hoy",
+ "No games today": "No hay partidos hoy"
 }

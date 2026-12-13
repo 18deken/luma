@@ -6,6 +6,7 @@
 #include "screens/btrailer.h"
 #include "core/notify.h"
 #include "core/live.h"
+#include "core/sports.h"
 #include "core/store.h"
 #include "core/homeslots.h"
 #include "ui/livewall.h"
@@ -417,6 +418,7 @@ static void load_catalog_rows(Board *b, int disc, int keep) {
   /* Home: its rows in the person's order (core of Edit Home), a hidden one never made */
   static HomeSlot slots[MAXROWS + 3]; int ns = disc ? 0 : board_home_slots(slots, MAXROWS + 3);
   int all = editAll; /* (every row, the hidden ones too) */
+  if (!disc && b->kind == 0) { Row *r = row_add(b, "Scores", 1, 0); if (r) { snprintf(r->key, sizeof r->key, "scores"); ItemList it; if (sports_items(&it, 40) > 0) { r->items = it; r->hidden = 0; } else itemlist_clear(&it); } } /* Luma: today's games as score cards, first (filled as the schedule comes: board_tick) */
   for (int si = 0; si < ns; si++) { if (slots[si].hidden && !all) continue;
     if (slots[si].kind == 4) { int n0 = b->n; ItemList fy; memset(&fy, 0, sizeof fy); /* For you (core/taste.h): the picks for the moment, as a row */
       if (taste_row(&fy, 20) > 0) { Row *r = row_add(b, "For you", 0, 0); if (r) { r->items = fy; r->hidden = 0; } else itemlist_clear(&fy); } else { itemlist_clear(&fy); if (all) { Row *e = row_add(b, "For you", 0, 0); if (e) e->hidden = 0; } }
@@ -1279,6 +1281,8 @@ static void board_tick(float dt) {
   if (SCR == SCR_HOME) homeedit_home_tick(); /* (Edit Home asked for from Settings: once Home shows) */
   { extern void edit_tick(float dt); edit_tick(dt); } home_size_tick(dt);
   disc_wait_tick(); fy_tick(&boards[1], dt);
+  { static unsigned sg; Board *h = &boards[0]; if (h->built && sports_list_gen() != sg) { sg = sports_list_gen(); /* Luma: the Scores row as today's games change (their scores are drawn as they stand) */
+      for (int i = 0; i < h->n; i++) if (!strcmp(h->rows[i].key, "scores")) { Row *r = &h->rows[i]; ItemList it; sports_items(&it, 40); prep_free(r); itemlist_clear(&r->items); r->items = it; r->hidden = it.n == 0; if (r->col >= it.n) r->col = it.n ? it.n - 1 : 0; } } }
   { static int offered; if (!offered && getenv("SB_TASTE_OFFER") && app_now() > 14 && SCR == SCR_HOME) { offered = 1; ItemList r; if (taste_row(&r, 1) > 0) tasteoffer_show(&r.items[0]); itemlist_clear(&r); } } /* (development: the end-of-film marks, for a picture) */
   for (int k = 0; k < 2; k++) { Board *bb = &boards[k]; double now = app_now(); for (int i = 0; i < bb->n; i++) { Row *r = &bb->rows[i]; if (r->retryAt > 0 && now >= r->retryAt && r->hasDef) { r->retryAt = 0; sb_catalog(&r->def, on_catalog, tok(bb, i)); } } } /* (rows that had no answer: asked again) */
   Board *b = cur(); if (!b) return; tween_tick(&FL.a, dt); if (FL.open && !filtOn(b)) filt_close(); if (b->kind == 1) filt_live(b);

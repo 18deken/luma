@@ -35,8 +35,9 @@ static const League LG[] = {
 };
 #define NLG ((int)(sizeof LG / sizeof *LG))
 #define MAXEV 300
-typedef struct { char id[24], title[96], detail[48], logo[300], sa[8], sh[8]; char home[3][48], away[3][48], bc[8][40]; int lg, state, nbc; long long start; } Ev; /* state: 0 to come, 1 on now, 2 over */
-static Ev E[MAXEV], EN[MAXEV]; static int nE, nEN, ready, busy; static unsigned gen = 1; static double lastAt = -1e9; static int open_; static pthread_mutex_t M = PTHREAD_MUTEX_INITIALIZER;
+typedef struct { char id[24], title[96], detail[48], logo[300], hlogo[300], alogo[300], sa[8], sh[8]; char home[3][48], away[3][48], bc[8][40]; int lg, state, nbc, day, teams; long long start; double chg; } Ev; /* day: 0 today, 1 tomorrow; chg: when its score last changed (the cards' pulse) */ /* state: 0 to come, 1 on now, 2 over */
+static Ev E[MAXEV], EN[MAXEV]; static int nE, nEN, ready, busy; static unsigned gen = 1, listGen = 1, listSig; static double lastAt = -1e9, seenAt = -1e9; static int open_; static pthread_mutex_t M = PTHREAD_MUTEX_INITIALIZER;
+static void ev_name(const Ev *e, char *out, size_t cap);
 static void cpy(char *d, size_t cap, const char *s) { snprintf(d, cap, "%s", s ? s : ""); }
 static long long iso_time(const char *s) { int y, mo, d, h = 0, mi = 0; if (!s || sscanf(s, "%d-%d-%dT%d:%d", &y, &mo, &d, &h, &mi) < 3) return 0; struct tm t; memset(&t, 0, sizeof t); t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; return (long long)timegm(&t); }
 
@@ -52,11 +53,12 @@ static void parse_league(int li, const cJSON *j, Ev *out, int *n) {
     if (e->state == 2 && now - e->start > 8 * 3600) continue; /* (over long ago: not today's) */
     const cJSON *comp = cJSON_GetArrayItem(js_arr(ev, "competitions"), 0), *c;
     cJSON_ArrayForEach(c, js_arr(comp, "competitors")) { const char *ha = js_str(c, "homeAway", ""); int home = !strcmp(ha, "home") || (!*ha && !e->home[0][0]);
-      if (home && !e->home[0][0]) { team_names(c, e->home); cpy(e->sh, sizeof e->sh, js_str(c, "score", "")); const char *lo = js_str(js_obj(c, "team"), "logo", ""); if (*lo) cpy(e->logo, sizeof e->logo, lo); }
-      else if (!e->away[0][0]) { team_names(c, e->away); cpy(e->sa, sizeof e->sa, js_str(c, "score", "")); if (!e->logo[0]) { const char *lo = js_str(js_obj(c, "team"), "logo", ""); if (*lo) cpy(e->logo, sizeof e->logo, lo); } } }
+      const char *lo = js_str(js_obj(c, "team"), "logo", ""); if (!*lo) lo = js_str(js_obj(js_obj(c, "athlete"), "flag"), "href", "");
+      if (home && !e->home[0][0]) { team_names(c, e->home); cpy(e->sh, sizeof e->sh, js_str(c, "score", "")); cpy(e->hlogo, sizeof e->hlogo, lo); if (*lo) cpy(e->logo, sizeof e->logo, lo); }
+      else if (!e->away[0][0]) { team_names(c, e->away); cpy(e->sa, sizeof e->sa, js_str(c, "score", "")); cpy(e->alogo, sizeof e->alogo, lo); if (!e->logo[0] && *lo) cpy(e->logo, sizeof e->logo, lo); } }
     if (!e->logo[0]) cpy(e->logo, sizeof e->logo, LG[li].logo);
     const char *sport = LG[li].sport; int teams = e->home[0][0] && e->away[0][0] && strcmp(sport, "mma") && strcmp(sport, "racing");
-    if (teams) snprintf(e->title, sizeof e->title, "%s vs %s", e->away[0], e->home[0]); else cpy(e->title, sizeof e->title, js_str(ev, "shortName", js_str(ev, "name", "")));
+    e->teams = teams; if (teams) snprintf(e->title, sizeof e->title, "%s vs %s", e->away[0], e->home[0]); else cpy(e->title, sizeof e->title, js_str(ev, "shortName", js_str(ev, "name", "")));
     if (!teams) { e->home[0][0] = e->away[0][0] = 0; cpy(e->home[1], 48, js_str(ev, "name", "")); } /* (a fight night, a race: matched by its own name) */
     const cJSON *b, *nm; cJSON_ArrayForEach(b, js_arr(comp, "broadcasts")) cJSON_ArrayForEach(nm, js_arr(b, "names")) if (cJSON_IsString(nm) && e->nbc < 8) cpy(e->bc[e->nbc++], 40, nm->valuestring);
     cJSON_ArrayForEach(b, js_arr(comp, "geoBroadcasts")) { const char *sn = js_str(js_obj(b, "media"), "shortName", ""); int dup = 0; for (int k = 0; k < e->nbc; k++) if (!strcasecmp(e->bc[k], sn)) dup = 1; if (*sn && !dup && e->nbc < 8) cpy(e->bc[e->nbc++], 40, sn); }
@@ -70,7 +72,7 @@ static void *worker(void *a) { (void)a;
     int before = n; parse_league(i, j, tmp, &n); cJSON_Delete(j);
     /* today's only (local): those of yesterday still on, those of tomorrow out */
     struct tm lt; localtime_r(&now, &lt); lt.tm_hour = lt.tm_min = lt.tm_sec = 0; lt.tm_isdst = -1; long long dayFrom = (long long)mktime(&lt), dayTo = dayFrom + 86400 + 4 * 3600;
-    int w = before; for (int k = before; k < n; k++) if ((tmp[k].start >= dayFrom - 3600 && tmp[k].start < dayTo) || tmp[k].state == 1) tmp[w++] = tmp[k]; n = w;
+    int w = before; for (int k = before; k < n; k++) if ((tmp[k].start >= dayFrom - 3600 && tmp[k].start < dayFrom + 2 * 86400) || tmp[k].state == 1) { tmp[k].day = tmp[k].state != 1 && tmp[k].start >= dayTo ? 1 : 0; tmp[w++] = tmp[k]; } n = w; (void)dayTo; /* (today's, and tomorrow's for the scores' Tomorrow) */
     if (st != 200) fprintf(stderr, "[sports] %s: HTTP %d\n", LG[i].name, st); }
   qsort(tmp, (size_t)n, sizeof(Ev), ev_cmp);
   pthread_mutex_lock(&M); memcpy(EN, tmp, sizeof(Ev) * (size_t)n); nEN = n; ready = 1; busy = 0; pthread_mutex_unlock(&M);
@@ -78,12 +80,32 @@ static void *worker(void *a) { (void)a;
 void sports_open(int on) { open_ = on; if (on) { double now = app_now(); if (now - lastAt > 120) lastAt = -1e9; } }
 int sports_is_open(void) { return open_; }
 void sports_tick(void) {
-  pthread_mutex_lock(&M); if (ready) { memcpy(E, EN, sizeof(Ev) * (size_t)nEN); nE = nEN; ready = 0; gen++; } int b = busy; pthread_mutex_unlock(&M);
-  double now = app_now(), every = open_ ? 120 : 1800; if (b || now - lastAt < every || !app_splash_done) return; lastAt = now;
+  pthread_mutex_lock(&M); if (ready) { double t = app_now(); for (int i = 0; i < nEN; i++) { EN[i].chg = 0; for (int k = 0; k < nE; k++) if (!strcmp(E[k].id, EN[i].id) && E[k].lg == EN[i].lg) { EN[i].chg = strcmp(E[k].sa, EN[i].sa) || strcmp(E[k].sh, EN[i].sh) ? t : E[k].chg; break; } }
+      unsigned ls = 2166136261u; for (int i = 0; i < nEN; i++) for (const char *q = EN[i].id; *q; q++) ls = (ls ^ (unsigned char)*q) * 16777619u; if (ls != listSig) { listSig = ls; listGen++; }
+      memcpy(E, EN, sizeof(Ev) * (size_t)nEN); nE = nEN; ready = 0; gen++; } int b = busy; pthread_mutex_unlock(&M);
+  double now = app_now(), every = now - seenAt < 3 ? 30 : open_ ? 120 : 1800; /* (the scores on screen: every 30 s) */ if (b || now - lastAt < every || !app_splash_done) return; lastAt = now;
   pthread_mutex_lock(&M); busy = 1; pthread_mutex_unlock(&M); pthread_t t; if (pthread_create(&t, NULL, worker, NULL)) { pthread_mutex_lock(&M); busy = 0; pthread_mutex_unlock(&M); } else pthread_detach(t); }
 unsigned sports_gen(void) { return gen; }
+unsigned sports_list_gen(void) { return listGen; }
+void sports_scores_seen(void) { seenAt = app_now(); if (lastAt > seenAt - 1e8 && seenAt - lastAt > 30) lastAt = -1e9; } /* (shown again after a while: asked at once) */
+/* ---- the score cards ---- */
+static void card_of(const Ev *e, ScoreCard *c) { memset(c, 0, sizeof *c); snprintf(c->id, sizeof c->id, "sport:%d:%s", e->lg, e->id); cpy(c->title, sizeof c->title, e->title);
+  cpy(c->home, sizeof c->home, e->home[0]); cpy(c->away, sizeof c->away, e->away[0]); cpy(c->homeLogo, sizeof c->homeLogo, e->hlogo); cpy(c->awayLogo, sizeof c->awayLogo, e->alogo); cpy(c->sh, sizeof c->sh, e->sh); cpy(c->sa, sizeof c->sa, e->sa);
+  cpy(c->detail, sizeof c->detail, e->detail); if (e->nbc) cpy(c->tv, sizeof c->tv, e->bc[0]); c->league = LG[e->lg].name; c->leagueLogo = LG[e->lg].logo; c->state = e->state; c->day = e->day; c->teams = e->teams; c->start = e->start; c->changedAt = e->chg;
+  if (e->start) { time_t t = (time_t)e->start; struct tm lt; localtime_r(&t, &lt); strftime(c->when, sizeof c->when, "%H:%M", &lt); } }
+int sports_cards(int filter, ScoreCard *out, int max) { int n = 0;
+  for (int i = 0; i < nE && n < max; i++) { const Ev *e = &E[i]; int ok = filter == 0 ? 1 : filter == 1 ? e->state == 1 : filter == 2 ? e->day == 0 : filter == 3 ? e->day == 1 : filter >= 10 ? e->lg == filter - 10 : 0; if (ok) card_of(e, &out[n++]); }
+  return n; }
+int sports_today_count(void) { int n = 0; for (int i = 0; i < nE; i++) n += E[i].day == 0; return n; }
+int sports_card(const char *id, ScoreCard *out) { if (!sports_is(id)) return 0; int li = atoi(id + 6); const char *eid = strchr(id + 6, ':'); if (!eid) return 0; for (int i = 0; i < nE; i++) if (E[i].lg == li && !strcmp(E[i].id, eid + 1)) { card_of(&E[i], out); return 1; } return 0; }
+int sports_items(ItemList *out, int max) { /* Home's Scores row: those on now, then today's to come, then today's over; "See all" last */
+  memset(out, 0, sizeof *out); out->items = calloc((size_t)max + 1, sizeof(Item)); if (!out->items) return 0;
+  for (int i = 0; i < nE && out->n < max; i++) { if (E[i].day != 0) continue; Item *it = &out->items[out->n++]; snprintf(it->id, sizeof it->id, "sport:%d:%s", E[i].lg, E[i].id); cpy(it->type, sizeof it->type, "tv"); ev_name(&E[i], it->name, sizeof it->name); cpy(it->logo, sizeof it->logo, E[i].logo); cpy(it->poster, sizeof it->poster, E[i].logo); }
+  if (out->n) { Item *m = &out->items[out->n++]; cpy(m->id, sizeof m->id, SCORES_ALL_ID); cpy(m->type, sizeof m->type, "scores"); cpy(m->name, sizeof m->name, T("See all")); }
+  out->total = out->n; return out->n; }
 
 /* ---- the games as channels ---- */
+static void ev_name(const Ev *e, char *out, size_t cap);
 static void ev_name(const Ev *e, char *out, size_t cap) {
   char hm[16] = ""; if (e->start) { time_t t = (time_t)e->start; struct tm lt; localtime_r(&t, &lt); strftime(hm, sizeof hm, "%H:%M", &lt); }
   if (e->state == 1) { if (e->sa[0] || e->sh[0]) snprintf(out, cap, "%s \xc2\xb7 %s-%s \xc2\xb7 %s", e->title, e->sa, e->sh, T("Live")); else snprintf(out, cap, "%s \xc2\xb7 %s", e->title, T("Live")); }
@@ -92,7 +114,7 @@ static void ev_name(const Ev *e, char *out, size_t cap) {
 static void ev_ch(const Ev *e, LiveCh *c) { memset(c, 0, sizeof *c); snprintf(c->id, sizeof c->id, "sport:%d:%s", e->lg, e->id); cpy(c->type, sizeof c->type, "tv"); ev_name(e, c->name, sizeof c->name); cpy(c->logo, sizeof c->logo, e->logo); cpy(c->poster, sizeof c->poster, e->logo); }
 int sports_leagues(void) { return NLG; }
 const char *sports_league_name(int i) { return i >= 0 && i < NLG ? LG[i].name : ""; }
-int sports_games(int league, LiveCh *out, int max) { int n = 0; for (int i = 0; i < nE && n < max; i++) if (league < 0 || E[i].lg == league) ev_ch(&E[i], &out[n++]); return n; }
+int sports_games(int league, LiveCh *out, int max) { int n = 0; for (int i = 0; i < nE && n < max; i++) if (E[i].day == 0 && (league < 0 || E[i].lg == league)) ev_ch(&E[i], &out[n++]); return n; }
 int sports_is(const char *id) { return id && !strncmp(id, "sport:", 6); }
 
 /* ---- names as they are compared: small letters without accents, letters and digits, no country or quality tags ---- */

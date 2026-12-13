@@ -1,3 +1,4 @@
+#include "core/sports.h"
 #include "core/app.h"
 #include "core/away.h"
 #include "core/traktwatch.h"
@@ -913,6 +914,7 @@ void app_open_external(const char *url, const char *name) {
 }
 void app_play(const Stream *s, const char *type, const char *id, const char *vid, int fromStart);
 void app_open_item(const Item *it) {
+  if (!strcmp(it->id, SCORES_ALL_ID)) { extern void scores_open(void); scores_open(); return; } /* Luma: the Scores page */
   if (live_type(it->type)) { /* a channel: straight to a stream that sends a picture (All channels: its page) */
     if (LIVE_IS_HUB(it->id)) { live_sports(!strcmp(it->id, LIVE_SPORTS_ID)); hub_open(0, NULL); return; } /* the live hub (Luma: or Sports, the hub with its own tabs) */
     const Item *row = NULL; int n = (SCR == SCR_HOME || SCR == SCR_DISC) ? board_row_items(it->id, &row) : 0; live_start(it, row, n, 0); return; }
