@@ -1,5 +1,6 @@
 #include "core/live.h"
 #include "core/iptv.h"
+#include "core/sports.h"
 #include "core/app.h"
 #include "core/i18n.h"
 #include "core/json.h"
@@ -76,7 +77,36 @@ void live_refresh(int force) {
   for (int i = k; i < ncat; i++) { free(cats[i].ch); memset(&cats[i], 0, sizeof cats[i]); }
   ncat = k;
 }
-int live_catalogs(void) { return ncat; }
+/* Luma: Sports: while it is open, the catalogs are its own (Today, each league, Sports channels, Events) */
+#define MAXSC 24
+static struct { char title[96]; LiveCh *ch; int n; } sc[MAXSC]; static int nsc, sportsOn, scAd; static unsigned scSg, scIg; static double scAt;
+static int addon_chs(void) { int t = 0; for (int i = 0; i < ncat; i++) if (strncmp(cats[i].def.url, "iptv://", 7)) t += cats[i].n; return t; }
+static void name_key(const char *n, char *k, size_t cap);
+static void sc_free(void) { for (int i = 0; i < nsc; i++) free(sc[i].ch); memset(sc, 0, sizeof sc); nsc = 0; }
+static LiveCh *sc_new(const char *title, int cap) { if (nsc >= MAXSC || cap <= 0) return NULL; sc[nsc].ch = malloc(sizeof(LiveCh) * (size_t)cap); if (!sc[nsc].ch) return NULL; snprintf(sc[nsc].title, sizeof sc[nsc].title, "%s", title); sc[nsc].n = 0; return sc[nsc++].ch; }
+static int sc_has(int c, const char *name) { char a[96], b[96]; name_key(name, a, sizeof a); for (int i = 0; i < sc[c].n; i++) { name_key(sc[c].ch[i].name, b, sizeof b); if (!strcmp(a, b)) return 1; } return 0; }
+static void sc_build(void) {
+  sc_free(); scSg = sports_gen(); scIg = iptv_gen(); scAd = addon_chs(); scAt = now_s(); catGen++;
+  { LiveCh *g = sc_new(T("Today"), 300); if (g) { sc[nsc - 1].n = sports_games(-1, g, 300); if (!sc[nsc - 1].n) { free(g); nsc--; } } }
+  for (int l = 0; l < sports_leagues(); l++) { static LiveCh tmp[120]; int n = sports_games(l, tmp, 120); if (!n) continue; LiveCh *g = sc_new(sports_league_name(l), n); if (g) { memcpy(g, tmp, sizeof(LiveCh) * (size_t)n); sc[nsc - 1].n = n; } }
+  /* the sports channels: every IPTV list's, then the addons' (each name once) */
+  { LiveCh *g = sc_new(T("Sports channels"), 3000); int c = nsc - 1; if (g) {
+      for (int gi = 0, ng = iptv_groups(); gi < ng; gi++) { const LiveCh *ch; int cn = iptv_group(gi, NULL, &ch); for (int k = 0; k < cn && sc[c].n < 3000; k++) if (sports_channel(ch[k].name) && !sc_has(c, ch[k].name)) g[sc[c].n++] = ch[k]; }
+      for (int i = 0; i < ncat; i++) if (strncmp(cats[i].def.url, "iptv://", 7)) for (int k = 0; k < cats[i].n && sc[c].n < 3000; k++) if (sports_channel(cats[i].ch[k].name) && !sc_has(c, cats[i].ch[k].name)) g[sc[c].n++] = cats[i].ch[k];
+      if (!sc[c].n) { free(g); nsc--; } } }
+  /* the events: the IPTV groups of events (PPV, games, fights) */
+  { LiveCh *g = sc_new(T("Events"), 4000); int c = nsc - 1; if (g) {
+      for (int gi = 0, ng = iptv_groups(); gi < ng; gi++) { const char *raw = NULL; iptv_group_src(gi, &raw); if (!raw || !sports_event_group(raw)) continue; const LiveCh *ch; int cn = iptv_group(gi, NULL, &ch); for (int k = 0; k < cn && sc[c].n < 4000; k++) g[sc[c].n++] = ch[k]; }
+      if (!sc[c].n) { free(g); nsc--; } } }
+  fprintf(stderr, "[sports] %d tabs\n", nsc); }
+void live_sports(int on) { if (sportsOn == on) return; sportsOn = on; sports_open(on); if (on) { live_refresh(0); sc_build(); } else { sc_free(); catGen++; } }
+int live_sports_on(void) { return sportsOn; }
+unsigned live_gen(void) { return catGen; }
+int live_addon_matches(const void *want, int (*hit)(const void *, const char *), const LiveCh **out, int max) {
+  int n = 0; for (int i = 0; i < ncat && n < max; i++) { if (!strncmp(cats[i].def.url, "iptv://", 7)) continue; for (int k = 0; k < cats[i].n && n < max; k++) if (hit(want, cats[i].ch[k].name)) out[n++] = &cats[i].ch[k]; } return n; }
+int live_catalogs(void) { return sportsOn ? nsc : ncat; }
+int live_catalog(int i, const char **title, const LiveCh **ch) { if (sportsOn) { if (i < 0 || i >= nsc) return -1; if (title) *title = sc[i].title; if (ch) *ch = sc[i].ch; return sc[i].n; }
+  if (i < 0 || i >= ncat) return -1; if (title) *title = cats[i].def.title; if (ch) *ch = cats[i].ch; return cats[i].n; }
 /* Luma: the IPTV list to watch (kept on this device): "" every list; an id that is no longer on counts as every list */
 static int lists_on(char ids[][12], char names[][64], int max) {
   char *js = iptv_list_json(); cJSON *a = js ? cJSON_Parse(js) : NULL; free(js); const cJSON *o; int n = 0;
@@ -91,7 +121,6 @@ const char *live_list_label(char *buf, size_t cap) { const char *c = live_list()
   for (int i = 0; i < n; i++) if (*c && !strcmp(ids[i], c)) name = nm[i]; snprintf(buf, cap, "%s", name); return buf; }
 void live_list_next(void) { const char *c = live_list(); char ids[12][12], nm[12][64]; int n = lists_on(ids, nm, 12); if (n < 2) return; int at = -1; for (int i = 0; i < n; i++) if (!strcmp(ids[i], c)) at = i;
   live_list_set(at + 1 < n ? ids[at + 1] : ""); } /* (every list, then each one, then every list again) */
-int live_catalog(int i, const char **title, const LiveCh **ch) { if (i < 0 || i >= ncat) return -1; if (title) *title = cats[i].def.title; if (ch) *ch = cats[i].ch; return cats[i].n; }
 
 /* ---- recent and pinned (kept on this TV: liveRecent, livePins; each an entry with what a card needs) ---- */
 static cJSON *entry(const Item *it) { cJSON *o = cJSON_CreateObject(); cJSON_AddStringToObject(o, "id", it->id); cJSON_AddStringToObject(o, "type", it->type); cJSON_AddStringToObject(o, "name", it->name);
@@ -128,9 +157,10 @@ int live_recent(ItemList *out) { memset(out, 0, sizeof *out); cJSON *r = list_of
 #define BAND_MAX 15
 int live_band(ItemList *out) {
   memset(out, 0, sizeof *out); live_refresh(0); if (!ncat) return 0; /* (no live addon on: no row, whatever was played or pinned before) */
-  ItemList p, r; live_pins(&p); live_recent(&r); int cap = 1 + BAND_MAX; /* 15 channels at most: the favourites, then the recent, then some to discover */
+  ItemList p, r; live_pins(&p); live_recent(&r); int cap = 2 + BAND_MAX; /* 15 channels at most: the favourites, then the recent, then some to discover */
   out->items = calloc((size_t)cap, sizeof(Item)); if (!out->items) { itemlist_clear(&p); itemlist_clear(&r); return 0; }
   Item *a = &out->items[out->n++]; snprintf(a->id, sizeof a->id, "%s", LIVE_ALL_ID); snprintf(a->type, sizeof a->type, "tv"); snprintf(a->name, sizeof a->name, "%s", T("All channels"));
+  { Item *sp = &out->items[out->n++]; snprintf(sp->id, sizeof sp->id, "%s", LIVE_SPORTS_ID); snprintf(sp->type, sizeof sp->type, "tv"); snprintf(sp->name, sizeof sp->name, "%s", T("Sports")); } /* Luma: Sports, beside All channels */
   for (int i = 0; i < p.n && out->n < cap; i++) out->items[out->n++] = p.items[i];
   int pinsEnd = out->n; for (int i = 0; i < r.n && out->n < cap; i++) if (!has_id(out, r.items[i].id) && !has_name(out, 1, r.items[i].name)) { out->items[out->n++] = r.items[i]; } (void)pinsEnd; /* (each channel once; the pinned are there as pinned) */
   for (int k = 0; out->n < cap && k < 40; k++) for (int c = 0; c < ncat && out->n < cap; c++) if (k < cats[c].n && !has_id(out, cats[c].ch[k].id) && !has_name(out, 1, cats[c].ch[k].name)) { live_item(&cats[c].ch[k], &out->items[out->n++]); } /* (the catalogs take turns; a channel already there, by its name, left out) */
@@ -140,7 +170,7 @@ int live_band(ItemList *out) {
 static LiveCh *lineup; static int nline, curLine = -1; static LiveCh prevCh; static int hasPrev;
 static void line_own(LiveCh *c, int n, const char *id) { free(lineup); lineup = c; nline = n; curLine = -1; for (int i = 0; i < nline; i++) if (!strcmp(lineup[i].id, id)) { curLine = i; break; } }
 static void lineup_set(const Item *from, int n, const char *id) {
-  if (from && n > 0) { LiveCh *c = malloc(sizeof(LiveCh) * (size_t)n); if (!c) return; int k = 0; for (int i = 0; i < n; i++) if (strcmp(from[i].id, LIVE_ALL_ID)) ch_of(&from[i], &c[k++]); line_own(c, k, id); }
+  if (from && n > 0) { LiveCh *c = malloc(sizeof(LiveCh) * (size_t)n); if (!c) return; int k = 0; for (int i = 0; i < n; i++) if (!LIVE_IS_HUB(from[i].id)) ch_of(&from[i], &c[k++]); line_own(c, k, id); }
   else { curLine = -1; for (int i = 0; i < nline; i++) if (!strcmp(lineup[i].id, id)) { curLine = i; break; } }
   if (curLine >= 0) return;
   /* not in the kept one: the band, else the catalog that lists it */
@@ -328,7 +358,7 @@ static int remote(void) { return live_remote_on && live_remote_on(); }
 static void art_up(const Item *it) { if (remote()) return; /* (casting: it plays on the TV, nothing opens here) */ player_prepare(it->type, it->id, it->id, NULL); player_title_hint(it); player_status(T("Tuning in…")); L.art = 1; }
 void live_start(const Item *it, const Item *from, int nfrom, int zap) {
   if (!it || !it->id[0]) return;
-  if (!strcmp(it->id, LIVE_ALL_ID)) return; /* (the caller opens the page) */
+  if (LIVE_IS_HUB(it->id)) return; /* (the caller opens the page) */
   tune_new(it);
   if (live_reach(it->id) < 0) { toast(T("This channel isn't broadcasting right now"), 2600, LIVE_TOAST); reach_set(it->id, 0); fprintf(stderr, "[live] off air (found before): said, not tried\n"); failed(it->id, "offair", 0); return; } /* (pressed again: tried again) */
   live_refresh(0); lineup_set(from, nfrom, it->id);
@@ -364,7 +394,7 @@ static void recheck_tick(void) { static double t0, lastAt; static int next; doub
   if (now - t0 < 15 || now - lastAt < 2 || next >= ncat) return;
   { extern int hub_on(void); extern float app_idle(void); if (player_open() || hub_on() || app_idle() < 3) return; } /* (only when nothing moves: a list's items are 100-450 ms of work on a TV, never under the grid, a preview or a film) */
   lastAt = now; if (cats[next].def.url[0]) sb_catalog_recheck(cats[next].def.url, cats[next].def.type, 500, on_cat, ctok(next)); next++; }
-void live_tick(void) { recheck_tick();
+void live_tick(void) { recheck_tick(); sports_tick(); if (sportsOn && now_s() - scAt > 2 && (sports_gen() != scSg || iptv_gen() != scIg || addon_chs() != scAd)) sc_build(); /* (only when something changed: the pages showing them are rebuilt with it, live_gen) */ /* (Luma: Sports' tabs as the schedule and the lists change) */
   { static unsigned seen; iptv_tick(); if (iptv_gen() != seen) { seen = iptv_gen(); live_refresh(1); } } /* (Luma: the IPTV lists) */
   { static int lg = -1; static double at; if (lg < 0) lg = getenv("SB_LIVELOG") != NULL; if (lg && now_s() - at > 2) { at = now_s(); pthread_mutex_lock(&L.mu); fprintf(stderr, "[livelog] search: asked %d peek %d streams %d next %d found %d busy %d done %d tok %u | preview %d\n", L.asked, L.peek, L.ns, L.next, L.found, L.busy, L.done, L.tok, PK.st); pthread_mutex_unlock(&L.mu); } } /* (development) */
   probe_tick(); switch_tick();
@@ -407,7 +437,7 @@ void live_start_list(const LiveCh *const *list, int n, int idx, int zap) {
 /* Home's preview: the channel's streams tried as a start would, quietly; what works waits for live_peek_stream (and
    for OK: the channel then opens with it at once). A real start in progress is never taken over */
 void live_peek(const Item *it) {
-  if (!it || !it->id[0] || !strcmp(it->id, LIVE_ALL_ID) || !strcmp(PK.id, it->id)) return;
+  if (!it || !it->id[0] || LIVE_IS_HUB(it->id) || !strcmp(PK.id, it->id)) return;
   if (L.asked && !L.peek) return;
   if (!pkKeep || strcmp(pkSkipId, it->id)) { npkSkip = 0; snprintf(pkSkipId, sizeof pkSkipId, "%s", it->id); } /* (a channel focused again: its streams all tried again) */
   snprintf(PK.id, sizeof PK.id, "%s", it->id); PK.st = 0;
@@ -434,6 +464,7 @@ const char *live_catalog_of(const char *id) { /* the catalog a channel is in (it
   static char last[SB_ID]; static const char *t; static unsigned g; static double at; if (!id) return NULL;
   if (g == catGen && !strcmp(last, id) && (t || now_s() - at < 1)) return t; g = catGen; snprintf(last, sizeof last, "%s", id); t = NULL; at = now_s();
   for (int c = 0; c < ncat && !t; c++) for (int i = 0; i < cats[c].n; i++) if (!strcmp(cats[c].ch[i].id, id)) { t = cats[c].def.title; break; }
+  for (int c = 0; c < nsc && !t; c++) for (int i = 0; i < sc[c].n; i++) if (!strcmp(sc[c].ch[i].id, id)) { t = sc[c].title; break; } /* (Luma: Sports' own) */
   return t; }
 void live_reach_set(const char *id, int st) { if (id && *id) reach_set(id, st); }
 int live_reach(const char *id) { if (!id || !*id) return 0;
@@ -445,7 +476,7 @@ int live_reach(const char *id) { if (!id || !*id) return 0;
 static struct { char id[SB_ID], type[16]; } PV[32]; static int npv;
 static struct { unsigned tok; char id[SB_ID]; double t0; int on, done; pthread_mutex_t mu; Stream s[MAXS]; int ns, next, busy, found; } PR = { .mu = PTHREAD_MUTEX_INITIALIZER };
 void live_probe_visible(const char *const *ids, const char *const *types, int n) {
-  if (n > 32) n = 32; npv = n; for (int i = 0; i < n; i++) { snprintf(PV[i].id, sizeof PV[i].id, "%s", ids[i]); snprintf(PV[i].type, sizeof PV[i].type, "%s", types[i] && *types[i] ? types[i] : "tv"); } }
+  if (n > 32) n = 32; npv = 0; for (int i = 0; i < n; i++) { if (sports_is(ids[i]) || !strcmp(ids[i], LIVE_SPORTS_ID)) continue; int j = npv++; snprintf(PV[j].id, sizeof PV[j].id, "%s", ids[i]); snprintf(PV[j].type, sizeof PV[j].type, "%s", types[i] && *types[i] ? types[i] : "tv"); } } /* (Luma: a game is not checked: where it is on is found as it starts) */
 static void pr_kick(void);
 static void *pr_run(void *arg) {
   unsigned tok = (unsigned)(uintptr_t)arg; plat_thread_background(5);

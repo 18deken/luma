@@ -93,7 +93,7 @@ static void state_mark(const char *id, float x, float y, float r, int playing) {
 /* ---- the catalogs as tabs (pointing at core's channels; the favourites and recent ones their own small copies) ---- */
 #define MAXTAB 1600 /* (Luma: several IPTV lists bring hundreds of categories) */
 typedef struct { char name[96]; const LiveCh **p; LiveCh *own; int n, pick; } Tab; /* pick: Luma's picker of IPTV lists (a tap: the lists) */
-static Tab tab[MAXTAB]; static int ntab, tabTot; static unsigned tabSig;
+static Tab tab[MAXTAB]; static int ntab, tabTot; static unsigned tabSig, tabGen;
 static void tab_free(Tab *t) { free(t->p); free(t->own); memset(t, 0, sizeof *t); }
 static Tab *tab_new(const char *name, int n) { if (ntab >= MAXTAB || n <= 0) return NULL; Tab *t = &tab[ntab]; memset(t, 0, sizeof *t); t->p = malloc(sizeof(LiveCh *) * (size_t)n); if (!t->p) return NULL; snprintf(t->name, sizeof t->name, "%s", name); ntab++; return t; }
 static void tab_items(const char *name, const ItemList *l) {
@@ -111,21 +111,22 @@ static unsigned kept_sig(void) { /* the favourites and recent ones as they are: 
 static void tabs_build(void) {
   for (int i = 0; i < ntab; i++) tab_free(&tab[i]); ntab = 0;
   int tot = all_total();
-  { char ids[12][12], nm[12][64]; int nl = live_lists(ids, nm, 12); if (nl >= 2 && ntab < MAXTAB) { Tab *t = &tab[ntab++]; memset(t, 0, sizeof *t); char lb[80]; live_list_label(lb, sizeof lb); snprintf(t->name, sizeof t->name, "%s: %s", T("List"), lb); t->pick = 1; } } /* Luma: which IPTV list */
-  Tab *all = tab_new(T("All channels"), tot);
+  int sp = live_sports_on(); /* (Luma: Sports: its tabs only) */
+  { char ids[12][12], nm[12][64]; int nl = sp ? 0 : live_lists(ids, nm, 12); if (nl >= 2 && ntab < MAXTAB) { Tab *t = &tab[ntab++]; memset(t, 0, sizeof *t); char lb[80]; live_list_label(lb, sizeof lb); snprintf(t->name, sizeof t->name, "%s: %s", T("List"), lb); t->pick = 1; } } /* Luma: which IPTV list */
+  Tab *all = sp ? NULL : tab_new(T("All channels"), tot);
   if (all) for (int c = 0; c < live_catalogs(); c++) { const LiveCh *ch; int n = live_catalog(c, NULL, &ch); for (int i = 0; i < n; i++) all->p[all->n++] = &ch[i]; }
   int allAt = all ? ntab - 1 : -1;
-  ItemList p; if (live_pins(&p)) tab_items(T("Favorites"), &p); itemlist_clear(&p);
-  ItemList r; if (live_recent(&r)) tab_items(T("Recent"), &r); itemlist_clear(&r);
+  if (!sp) { ItemList p; if (live_pins(&p)) tab_items(T("Favorites"), &p); itemlist_clear(&p);
+    ItemList r; if (live_recent(&r)) tab_items(T("Recent"), &r); itemlist_clear(&r); }
   for (int c = 0; c < live_catalogs(); c++) { const char *tt; const LiveCh *ch; char b[96]; int n = live_catalog(c, &tt, &ch); if (n <= 0) continue; Tab *t = tab_new(short_name(tt, b, sizeof b), n); if (t) for (int i = 0; i < n; i++) t->p[t->n++] = &ch[i]; }
   if (allAt >= 0 && tab[allAt].n > 1) { Tab *az = tab_new("A–Z", tab[allAt].n); if (az) { memcpy(az->p, tab[allAt].p, sizeof(LiveCh *) * (size_t)tab[allAt].n); az->n = tab[allAt].n; qsort(az->p, (size_t)az->n, sizeof(LiveCh *), cmp_name); } }
-  tabTot = tot; tabSig = kept_sig();
+  tabTot = tot; tabSig = kept_sig(); tabGen = live_gen();
 }
 /* the tabs as they should be now: built again when the catalogs grew or a favourite or recent one changed (a tab is
    known by its name: the one shown stays) */
 static int tabs_fresh(int *cur) {
-  static double at; if (ntab && app_now() - at < 0.5) return 0; at = app_now();
-  if (ntab && all_total() == tabTot && kept_sig() == tabSig) return 0;
+  static double at; if (ntab && live_gen() == tabGen && app_now() - at < 0.5) return 0; at = app_now(); /* (the catalogs made again: at once, the tabs point at them) */
+  if (ntab && all_total() == tabTot && kept_sig() == tabSig && live_gen() == tabGen) return 0;
   char keep[96] = ""; if (cur && *cur >= 0 && *cur < ntab) snprintf(keep, sizeof keep, "%s", tab[*cur].name);
   tabs_build(); if (cur) { *cur = 0; for (int i = 0; i < ntab; i++) if (keep[0] && !strcmp(tab[i].name, keep)) *cur = i; } return 1; }
 static int tab_find(int t, const char *id) { if (t < 0 || t >= ntab || !id || !*id) return -1; for (int i = 0; i < tab[t].n; i++) if (!strcmp(tab[t].p[i]->id, id)) return i; return -1; }
@@ -198,11 +199,11 @@ static void acts_row(float x, float y, const char *id, int fav) {
 
 static void pg_enter(const void *params) { (void)params; extern int app_entered_by_swipe; live_refresh(0);
   if (app_entered_by_swipe && ntab) { PG.entered = 1; return; } /* (back to it: as it was) */
-  if (!ntab) tabs_build(); else tabs_fresh(&PG.cur);
+  tabs_build(); /* (Luma: All channels or Sports: its own tabs each time) */
   PG.cur = ntab > 1 && tab[0].pick ? 1 : 0; PG.v.pos = 0; PG.v.vel = 0; PG.tv.pos = 0; PG.pl.set = 0; PG.openAt = PG.swapAt = app_now(); PG.entered = 1; PG.sel[0] = 0;
   if (playing[0] && tab_find(PG.cur, playing) >= 0) snprintf(PG.sel, sizeof PG.sel, "%s", playing); else if (PG.cur < ntab && tab[PG.cur].n) snprintf(PG.sel, sizeof PG.sel, "%s", tab[PG.cur].p[0]->id);
   fprintf(stderr, "[live] All channels: %d tabs, %d channels\n", ntab, PG.cur < ntab ? tab[PG.cur].n : 0); }
-static void pg_leave(void) { PG.entered = 0; }
+static void pg_leave(void) { PG.entered = 0; extern int player_open(void); if (!player_open()) live_sports(0); }
 static float in_k(double delay, double dur) { double t = (app_now() - PG.openAt - delay) / dur; if (t <= 0) return 0; if (t >= 1) return 1; float k = (float)t; return 1 - (1 - k) * (1 - k) * (1 - k); }
 static void pg_tile(const LiveCh *c, float x, float y, float w, float h, int sel, float hold) {
   float pk = press_k(x, y, w, h), s = 1 - 0.04f * pk, cx = x + w / 2, cy = y + h / 2, r = 16;
@@ -376,13 +377,13 @@ float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx) {
     if (bk < 0) { for (int k = 0; k < 32; k++) if (!BG[k].id[0]) { bk = k; break; } if (bk < 0) bk = fr >= 0 ? fr : 0; snprintf(BG[bk].id, sizeof BG[bk].id, "%s", it->id); BG[bk].x = tx; BG[bk].a = 0; }
     BG[bk].seen = 1; BG[bk].x += (tx - BG[bk].x) * clampf(dt * 9, 0, 1); BG[bk].a += (1 - BG[bk].a) * clampf(dt * 7, 0, 1);
     float x = PAD + BG[bk].x - s->pos; if (rtl) x = SB_W - x - D; if (x > SB_W || x + D < 0) continue; gfx_opacity_push(BG[bk].a);
-    int all = !strcmp(it->id, LIVE_ALL_ID); float pk = press_k(x, y + top, D, D + nameH), sc = 1 - 0.05f * pk, hold = focusedIdx == i ? app_hold_progress() : 0;
+    int all = LIVE_IS_HUB(it->id); float pk = press_k(x, y + top, D, D + nameH), sc = 1 - 0.05f * pk, hold = focusedIdx == i ? app_hold_progress() : 0;
     gfx_scale_push(sc, sc, x + D / 2, y + top + D / 2);
     gfx_shadow(x, y + top + 8, D, D, D / 2, 22, BLACK_A(110)); card_draw_round(it, x, y + top, D);
     if (!all) { state_mark(it->id, x + D * 0.5f - D * 0.5f * 0.7071f, y + top + D * 0.5f - D * 0.5f * 0.7071f, 6, is_playing(it->id)); if (nv < 20) { ids[nv] = it->id; tys[nv++] = it->type; } }
     if (hold > 0) hold_trace_draw(x, y + top, D, D, D / 2, ease_apply(EASE_IN_OUT, hold));
     gfx_scale_pop();
-    { const char *nm = all ? T("All channels") : it->name; float mw = D + gap - 6; int f = F_SMALL; float tw = text_width(nm, f, 600, 0); if (tw > mw) { f = (int)(F_SMALL * mw / tw); if (f < (int)(F_SMALL * 0.8f)) f = (int)(F_SMALL * 0.8f); } /* (a long name a little smaller first: shortened only past that) */
+    { const char *nm = all && !it->name[0] ? T("All channels") : it->name; float mw = D + gap - 6; int f = F_SMALL; float tw = text_width(nm, f, 600, 0); if (tw > mw) { f = (int)(F_SMALL * mw / tw); if (f < (int)(F_SMALL * 0.8f)) f = (int)(F_SMALL * 0.8f); } /* (a long name a little smaller first: shortened only past that) */
       text_draw(nm, x + D / 2, y + top + D + 12 + (text_line_height(F_SMALL) - text_line_height(f)) / 2.0f, f, 600, all ? WHITE_A(240) : TXT2, 0, mw, ALIGN_CENTER); }
     gfx_opacity_pop(); hit_add(x, y + top, D, D + nameH, focus, NULL, rowIdx, i); }
   for (int k = 0; k < 32; k++) if (!BG[k].seen) BG[k].id[0] = 0; /* (one gone from the row: forgotten) */

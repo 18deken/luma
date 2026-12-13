@@ -765,7 +765,7 @@ static void logos_ahead(Board *b, int force) {
     for (int c = r->col - 2; c <= r->col + 8; c++) { if (c < 0 || c >= r->items.n) continue; logo_src(&r->items.items[c], lu, sizeof lu); if (lu[0]) img_prefetch_pri(lu, 520, 175); } }
 }
 /* a channel or All channels: no film details to wait for, a logo worth waiting for (never its name first), slower softer fades */
-static int hero_live(const Item *it) { return live_type(it->type) || !strcmp(it->id, LIVE_ALL_ID); }
+static int hero_live(const Item *it) { return live_type(it->type) || LIVE_IS_HUB(it->id); }
 static float fade_out(const Board *b) { return hero_live(&b->hero) ? 0.20f : 0.12f; }
 static float fade_in(const Board *b) { return hero_live(&b->hero) ? 0.34f : 0.20f; }
 static double logo_wait(const Item *it) { return hero_live(it) ? 2.0 : 1.1; }
@@ -877,7 +877,7 @@ static void hero_apply(Board *b) {
 static int uf_carry_col(Board *b, int from, int to);
 static void uf_frost_want(const char *url, int w, int h); static int uf_land(const Item *it, char *bu, size_t cap); static int ufWantN;
 /* Unfold: the glass a unit a key away will open with (its backdrop's frost, or its poster's when it has no landscape picture) */
-static void uf_want_for(const Row *o, int c) { if (c < 0 || c >= o->items.n) return; const Item *it = &o->items.items[c]; if (live_type(it->type) || !strcmp(it->id, LIVE_ALL_ID)) return;
+static void uf_want_for(const Row *o, int c) { if (c < 0 || c >= o->items.n) return; const Item *it = &o->items.items[c]; if (live_type(it->type) || LIVE_IS_HUB(it->id)) return;
   char bu[512], pu[512]; if (uf_land(it, bu, sizeof bu)) uf_frost_want(bu, 1280, 720); else { sb_poster_of(it, pu, sizeof pu); if (WIDE(o)) uf_frost_want(pu, 342, 513); else uf_frost_want(pu, (int)UF_SW, (int)UF_SH); } }
 static void hero_ahead(Board *b) {
   if (b->aheadDone || app_idle() < 0.3f || b->rowIdx >= b->n) return; b->aheadDone = 1;
@@ -1033,9 +1033,9 @@ static float hlLk, hlBxa; static Item hlLast; static double hlT;
 static void hero_chan(Board *b, int st) {
   double now = app_now(); float dt = hlT > 0 ? (float)(now - hlT) : 0; hlT = now; if (dt > 0.1f) dt = 0.1f;
   { const Item *f = cur() == b ? focused_of(b) : NULL; /* a channel's hero up: its preview plays in the box */
-    if (f && live_type(f->type) && strcmp(f->id, LIVE_ALL_ID) && !topNav.active && !app_overlay && !saver_on()) /* (the focused channel, its hero or not: back from the player it plays on) */ { float bx, by, bw, bh; if (lpk_box(b, &bx, &by, &bw, &bh)) lpk_want(f, bx, by, bw, bh); } }
+    if (f && live_type(f->type) && !LIVE_IS_HUB(f->id) && !topNav.active && !app_overlay && !saver_on()) /* (the focused channel, its hero or not: back from the player it plays on) */ { float bx, by, bw, bh; if (lpk_box(b, &bx, &by, &bw, &bh)) lpk_want(f, bx, by, bw, bh); } }
   int live = b->heroSet && live_type(b->view.type); /* (the title shown) */ hlLk += ((float)live - hlLk) * fminf(1, dt * 5); { float wk = hlLk * hs_k(); if (st <= LY_CINEMA && wk > 0.003f) livewall_hero(wk); } /* (the flat layouts: none) */
-  { const Item *f = cur() == b && !topNav.active ? focused_of(b) : NULL; int ch = f && live_type(f->type) && strcmp(f->id, LIVE_ALL_ID);
+  { const Item *f = cur() == b && !topNav.active ? focused_of(b) : NULL; int ch = f && live_type(f->type) && !LIVE_IS_HUB(f->id);
     if (ch) hlLast = *f; hlBxa += ((ch ? 1.f : 0.f) - hlBxa) * fminf(1, dt * 6); } }
 static void hero_live_box(Board *b, float r) { /* (over the wall; Unfold: in its unit's art) */
   if (hlBxa > 0.003f && hlLast.id[0]) { char lu[512]; sb_logo_of(&hlLast, lu, sizeof lu); float bx, by, bw, bh; if (lpk_box(b, &bx, &by, &bw, &bh)) lpk_draw(hlLast.id, lu, bx, by, bw, bh, r > 0 ? r : bw < LPK_W ? 20 : 28, hlBxa * hs_k(), RGB(22, 20, 30), RGB(18, 18, 20)); } }
@@ -1073,13 +1073,13 @@ static const char *chan_cat(const char *id, char *cb, size_t cap) { const char *
   if (d && (!strcmp(d, "\xc2\xb7 tv") || !strcmp(d, "\xc2\xb7 channel"))) { *d = 0; n = strlen(cb); while (n && cb[n - 1] == ' ') cb[--n] = 0; } return cb; }
 static float chan_mark(const HeroView *v, float x, float y, float sc, int row, uint32_t under) { int rtl = app_rtl();
   static float k3[3]; static char kid[SB_ID]; if (strcmp(kid, v->id)) { snprintf(kid, sizeof kid, "%s", v->id); k3[0] = k3[1] = k3[2] = 0; }
-  if (!strcmp(v->id, LIVE_ALL_ID)) { static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 24 * sc, 800, 1.5f); } /* (All channels: LIVE, red) */
+  if (LIVE_IS_HUB(v->id)) { static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 24 * sc, 800, 1.5f); } /* (All channels: LIVE, red) */
     float cw = lw + 30 * sc, ch = 38 * sc, cx = rtl ? x - cw : x; gfx_rrect(cx, y, cw, ch, 8 * sc, RGB(0xd8, 0x32, 0x3c)); text_draw(T("LIVE"), cx + 15 * sc, y + ch / 2 - text_line_height((int)(24 * sc)) / 2.0f, (int)(24 * sc), 800, WHITE_A(255), 1.5f, 0, ALIGN_LEFT); return cw; }
   { const char *ids[1] = { v->id }, *tys[1] = { v->type }; live_probe_visible(ids, tys, 1); } return live_mark(x, y, sc, rtl, k3, live_reach(v->id), row, under); }
 /* the line under a title in the layouts: an episode's number and time left, a channel's place in the row, else its facts */
 static float facts_draw(Board *b, const MetaParts *mp, float x, float y, int px, uint32_t c, float maxW, int ep) { /* its width */
   const Item *it = &b->viewIt; int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; char t[160] = "";
-  if (live_type(b->view.type) || !strcmp(b->view.id, LIVE_ALL_ID)) { if (b->vN > 0) snprintf(t, sizeof t, "%s  \xc2\xb7  %d / %d", T("Live TV"), b->vCol, b->vN); else snprintf(t, sizeof t, "%s", T("Live TV")); }
+  if (live_type(b->view.type) || LIVE_IS_HUB(b->view.id)) { if (b->vN > 0) snprintf(t, sizeof t, "%s  \xc2\xb7  %d / %d", T("Live TV"), b->vCol, b->vN); else snprintf(t, sizeof t, "%s", T("Live TV")); }
   else if (ep && (it->cw || it->airAt > 0) && (b->vEp[0] || b->vLeft[0])) snprintf(t, sizeof t, "%s%s%s", b->vEp, b->vEp[0] && b->vLeft[0] ? "  \xc2\xb7  " : "", b->vLeft);
   if (t[0]) { text_draw(t, x, y, px, 500, c, 0, maxW, al); float tw = text_width(t, px, 500, 0); return tw < maxW ? tw : maxW; } return meta_draw_p(mp, x, y, c, al); }
 /* Play from Home (a proposal, shown with SB_PLAYLINE=1): one line under a title's words saying what the Play key starts
@@ -1090,7 +1090,7 @@ int play_home_on(void) { return !home_rows_only() && best_on() && !strcmp(store_
 int app_ok_plays(const Item *it);
 /* the pill shows where OK plays: Play from Home on, any title or channel; off, only the cards OK already plays from
    (Continue Watching, a channel), so it always says what OK does. Never All channels */
-static int play_pill(Board *b) { const Item *it = &b->viewIt; if (!strcmp(b->view.id, LIVE_ALL_ID)) return 0; return play_home_on() || app_ok_plays(it); }
+static int play_pill(Board *b) { const Item *it = &b->viewIt; if (LIVE_IS_HUB(b->view.id)) return 0; return play_home_on() || app_ok_plays(it); }
 static float play_h(int px) { return px * 2.0f; } /* the button's height */
 /* the button: a white pill, the play mark and Play or Resume in it, dark; beside it, quieter, the hint that holding OK opens the title's page. y its top */
 static float play_line_at(const Item *it, float x, float y, int px, float a, int al);
@@ -1112,7 +1112,7 @@ static void progress_draw(float x, float y, float w, float p, float a) { if (p <
    the block standing on y 730 and growing upward with them. The trailer: the description goes, the logo and facts stay */
 static void ci_info(Board *b, float a, float ta, float ma) {
   HeroView *v = &b->view; HeroLay *hl = hero_lay(b); const Item *it = &b->viewIt; int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT; float x = rtl ? SB_W - 48 : 48, W = 720;
-  int chan = live_type(v->type), all = !strcmp(v->id, LIVE_ALL_ID), resume = it->cw && it->progress > 0, dn = 0, dpx = 24; float dw = W, dlh = 30; const char *dd = !chan && !all ? v->desc : ""; ci_desc_fit(dd, &dpx, &dw, &dlh, &dn);
+  int chan = live_type(v->type), all = LIVE_IS_HUB(v->id), resume = it->cw && it->progress > 0, dn = 0, dpx = 24; float dw = W, dlh = 30; const char *dd = !chan && !all ? v->desc : ""; ci_desc_fit(dd, &dpx, &dw, &dlh, &dn);
   float plH = play_pill(b) ? play_h(26) + 30 : 0, bot = ci_base() - 56, blk = dn * dlh + plH + (resume && !plH ? 20 : 0), dTop = bot - (blk > 30 ? blk : 30), fBase = dTop - 14, hBot = fBase - BL(28) - 28;
   gfx_opacity_push(a);
   float top; if (all) { gfx_opacity_push(ta); top = hBot - 112; livewall_word(x, top, 112, W, al); gfx_opacity_pop(); }
@@ -1146,7 +1146,7 @@ static void hero_draw(Board *b) {
   /* Classic: from under the top bar's pills down */
   float nameW = HERO_W; int namePx = 76, nameN = 2;
   HeroView *v = &b->view; HeroLay *hl = hero_lay(b); float lw, lh; GLuint lt;
-  if (!strcmp(v->id, LIVE_ALL_ID)) { /* All channels: LIVE and what is in it, its wordmark, a line under */
+  if (LIVE_IS_HUB(v->id)) { livewall_kind(!strcmp(v->id, LIVE_SPORTS_ID)); /* All channels: LIVE and what is in it, its wordmark, a line under */
     int tot = 0, nc = live_catalogs(); for (int c = 0; c < nc; c++) { int n = live_catalog(c, NULL, NULL); if (n > 0) tot += n; }
     /* over the words: LIVE with its breathing dot, then what is in it */
     static float lw; static unsigned lg; if (!lw || lg != i18n_gen()) { lg = i18n_gen(); lw = text_width(T("LIVE"), 24, 800, 4.0f); }
@@ -1543,7 +1543,7 @@ static void lay_shapes(Board *b) {
 /* a channel as a tile (Unfold's open row): dark glass, its logo in the middle, its name under it */
 static void live_tile(const Item *it, float x, float y, float w, float h, int bold) {
   int bare = bold == 2, nobox = bold >= 2; if (bold == 3) bold = 0; /* (2: in Unfold's unit, no box of its own nor its name, which the unit's words carry; the logo alone. 3: Unfold's row, its box drawn by the row at the card's own size and corner) */
-  if (!strcmp(it->id, LIVE_ALL_ID)) { if (!nobox) livewall_card(x, y, w, h, CARD_R, 0); return; }
+  livewall_kind(!strcmp(it->id, LIVE_SPORTS_ID)); if (LIVE_IS_HUB(it->id)) { if (!nobox) livewall_card(x, y, w, h, CARD_R, 0); return; }
   if (!nobox) { gfx_rrect(x, y, w, h, CARD_R, RGB(0x1c, 0x1f, 0x28)); gfx_rrect_v(x, y, w, h * 0.6f, CARD_R, WHITE_A(10), WHITE_A(0)); }
   const char *art = it->logo[0] ? it->logo : it->poster[0] ? it->poster : it->background; float npx = h > 200 ? 24 : 20; int nl = 1; if (!bare) { while (npx > 18 && text_wrap_count(it->name, w - 24, 3, (int)npx, bold ? 700 : 600, 0) > 2) npx -= 2; nl = text_wrap_count(it->name, w - 24, 2, (int)npx, bold ? 700 : 600, 0); if (nl < 1) nl = 1; } /* (its name whole: on two lines when one is not enough, smaller for a long one; the logo's box gives it the room) */
   float nlh = text_line_height((int)npx), nh = nlh * nl, lb = bare ? h - 24 : h - nh - 18 - 12, lbw = w * (bare ? 0.5f : 0.66f), lbh = lb * (bare ? 0.5f : 0.62f);
@@ -1568,7 +1568,7 @@ static void card_at(const Row *r, const Item *it, const CardPrep *cp, float x, f
     if (ufNameK <= 0.003f) {} else if (nl > 1) text_draw_wrapped(it->name, x + cw / 2, y + ch + 10, nw, 2, px, wt, nc, 0, ALIGN_CENTER, px * 1.18f); else text_draw(it->name, x + cw / 2, y + ch + 10, px, wt, nc, 0, 0, ALIGN_CENTER); }
   else if (r->round) { card_draw_round(it, x, y, cw); text_draw(it->name, x + cw / 2, y + ch + 14, 22, bold ? 700 : 600, bold ? WHITE_A(255) : WHITE_A(200), 0, cw + 8, ALIGN_CENTER); }
   else { int sh = gone ? card_draw_wh(it, x, y, cw, ch, land(r), r->label, 0) : card_draw_prep(it, cp, x, y, cw, ch, land(r), r->label, load);
-    if (ly == LY_CINEMA && !WIDE(r) && sh >= 0 && strcmp(it->id, LIVE_ALL_ID)) { int in = r->items.n && (uintptr_t)it >= (uintptr_t)r->items.items && (uintptr_t)it < (uintptr_t)(r->items.items + r->items.n); cine_words(r, in ? (int)(it - r->items.items) : -1, it, x, y, cw, ch); } } /* (a stand-in already says its name) */
+    if (ly == LY_CINEMA && !WIDE(r) && sh >= 0 && !LIVE_IS_HUB(it->id)) { int in = r->items.n && (uintptr_t)it >= (uintptr_t)r->items.items && (uintptr_t)it < (uintptr_t)(r->items.items + r->items.n); cine_words(r, in ? (int)(it - r->items.items) : -1, it, x, y, cw, ch); } } /* (a stand-in already says its name) */
   if (k != 1) gfx_scale_pop(); }
 static int tr_can(const Row *r);
 /* the trailer's card at full growth, from the poster at rest (fx: its left, already mirrored; cy: its top): 16:9, a little
@@ -1774,7 +1774,7 @@ static uint32_t lay_theme(Board *b) {
   static uint32_t want = 0xff3a3550u; static double at; static unsigned fr = ~0u; if (fr == gfx_frame()) return ltNow; fr = gfx_frame(); /* (asked more than once a frame: moved once) */
   const Item *it = b->heroSet ? &b->viewIt : NULL; double t = app_now(); float dt = at > 0 ? (float)(t - at) : 0; at = t; if (dt > 0.1f) dt = 0.1f;
   int dyn = accent_dynamic() && !(b->kind == 0 && ED.on && ED.cat == C_COLOUR); uint32_t c[4], l[4]; /* (the studio's Colour stop: the accent itself, which previews each choice) */
-  if (dyn && it && it->id[0] && !live_type(it->type) && strcmp(it->id, LIVE_ALL_ID)) { char pu[512], lu[512];
+  if (dyn && it && it->id[0] && !live_type(it->type) && !LIVE_IS_HUB(it->id)) { char pu[512], lu[512];
     if (accent_tints(it->id, sb_poster_of(it, pu, sizeof pu), sb_logo_of(it, lu, sizeof lu), c, l, NULL) == 1) want = (strcmp(store_get("accent", "amber"), "logo") ? c[0] : l[0]) | 0xff000000u; }
   else want = ACC | 0xff000000u;
   ltNow = col_mix(ltNow, want, fminf(1, dt * (dyn ? 3.5f : 12))); return ltNow; } /* (a chosen accent already fades by itself: followed closely) */
@@ -1929,7 +1929,7 @@ static void uf_melt(float ax, float aw, float cy, float uh, float fw, float gap,
   if (!rtl) { uf_ramp(0, ax + aw - fw, cy, fw, uh, pc, 0, 0, 0); if (gap > R + 2) gfx_rect(ax + aw - 1, cy, 3, uh, pc); } else { uf_ramp(0, ax, cy, fw, uh, pc, 0, 0, 1); if (gap > R + 2) gfx_rect(ax - 2, cy, 3, uh, pc); } }
 static void uf_unit(Board *b, Row *r, int ri, int ci, float cy, int active) {
   const Item *it = &r->items.items[ci]; float ux, uw, uh, u = uf_unit_rect(r, ci, &ux, &uw, &uh);
-  float pa = sstep(0, UF_HAND(r), u) * uf_edge(r, ci); if (pa <= 0.003f) return; /* (there early: a unit takes its room from its first frame, and is seen to) */ int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, all = !strcmp(it->id, LIVE_ALL_ID), chan = live_type(it->type) || all;
+  float pa = sstep(0, UF_HAND(r), u) * uf_edge(r, ci); if (pa <= 0.003f) return; /* (there early: a unit takes its room from its first frame, and is seen to) */ int rtl = app_rtl(), al = rtl ? ALIGN_RIGHT : ALIGN_LEFT, all = LIVE_IS_HUB(it->id), chan = live_type(it->type) || all;
   float s = uh / UF_SH, R = uf_card_r(r) + (24 * s - uf_card_r(r)) * u, aw = UF_AW * s; if (aw > uw) aw = uw; float ax = rtl ? ux + uw - aw : ux; /* (narrower than its art: the art the unit's width, standing in it; right-to-left too, never shifted out past its leading edge) */
   float gap = uw - aw, gr = gap < R ? (gap > 0 ? gap : 0) : R, ex = rtl ? ax - gr : ax, ew = aw + gr, fw = 240 * s * sstep(0, 1, gap / (540 * s)); if (fw > aw * 0.5f) fw = aw * 0.5f; /* (the art drawn a corner wider on the words' side, cut there: no rounded corner at the seam; while the unit is still about as narrow as its art, its far corners are the unit's own, never square ones past the outline. fw: where it melts into the panel, as wide as the panel has room for: no fade across the middle of a poster while a unit opens or folds) */
   gfx_opacity_push(pa); hit_add(ux, cy, uw, uh, card_focus, NULL, ri, ci);
@@ -2026,7 +2026,7 @@ static void uf_row_draw(Board *b, Row *r, int ri, float y, int near, float rowA)
       if (tile > 0) { gfx_opacity_push(tile); uf_wide_card(&r->items.items[i], cp, X, cy, cw, ch); gfx_opacity_pop(); } }
     else { if (tile < 1) { if (tile > 0) gfx_opacity_push(1 - tile); ufNameK = 1 - sstep(0, 0.3f, u); card_at(r, &r->items.items[i], cp, X, cy, cw, cw, !hold && near, 0, 0); ufNameK = 1; if (tile > 0) gfx_opacity_pop(); } /* (a live row: the badge, its side the card's width; handing over to the tile as the row grows) */
       if (tile > 0) { const Item *ti = &r->items.items[i]; float tw = UF_SW * RK(r), th = UF_SH * RK(r), ts = ch / th, rr = cw / 2 + (CARD_R - cw / 2) * tile; gfx_opacity_push(tile);
-        if (!strcmp(ti->id, LIVE_ALL_ID)) livewall_card(X, cy, cw, ch, rr, -1); /* (no edge of its own: the focus ring is the one outline) */
+        livewall_kind(!strcmp(ti->id, LIVE_SPORTS_ID)); if (LIVE_IS_HUB(ti->id)) livewall_card(X, cy, cw, ch, rr, -1); /* (no edge of its own: the focus ring is the one outline) */
         else { gfx_rrect(X, cy, cw, ch, rr, RGB(0x1c, 0x1f, 0x28)); gfx_rrect_v(X, cy, cw, ch * 0.6f, rr, WHITE_A(10), WHITE_A(0)); gfx_scale_push(ts, ts, X + cw / 2, cy); live_tile(ti, X + cw / 2 - tw / 2, cy, tw, th, 3); gfx_scale_pop(); }
         gfx_opacity_pop(); } } /* (the tile's box at the card's size with the outline's own corner; its logo and name made at the tile's full size, scaled evenly: never squeezed while the row grows, one picture of each whatever the growth) */
     if (ea < 1) gfx_opacity_pop();

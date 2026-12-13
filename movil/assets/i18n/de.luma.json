@@ -58,5 +58,12 @@
  "Updating…": "Wird aktualisiert…",
  "Updating the lists…": "Listen werden aktualisiert…",
  "Every day at 6 AM": "Täglich um 6 Uhr",
- "Updated {when}. Every day at 6 AM": "Aktualisiert am {when}. Täglich um 6 Uhr"
+ "Updated {when}. Every day at 6 AM": "Aktualisiert am {when}. Täglich um 6 Uhr",
+ "Sports": "Sport",
+ "Sports channels": "Sportsender",
+ "Events": "Events",
+ "Final": "Ende",
+ "All lists": "Alle Listen",
+ "List": "Liste",
+ "IPTV list": "IPTV-Liste"
 }

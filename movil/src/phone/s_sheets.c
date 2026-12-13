@@ -259,7 +259,7 @@ void ph_menu_show(const Item *it) {
   if (!strcmp(it->type, "collection")) { app_card_shake(); pplat_haptic_k(HK_TICK, 0.5f); return; } /* a collection has no menu (a tap opens it): held, the card shakes softly, nothing more (as the TV) */
   pplat_haptic_k(HK_POP, 1); /* the hold fired: its pop, as the menu opens */
   if (live_type(it->type)) { /* a channel: play it, pick its stream, keep it among the favourites, out of Live TV */
-    if (!strcmp(it->id, LIVE_ALL_ID)) return; /* (All channels: nothing to choose) */
+    if (LIVE_IS_HUB(it->id)) return; /* (All channels: nothing to choose) */
     M.it = *it; M.n = 0; M.openAt = app_now(); mAge[0] = 0; mAgeSess++;
     m_add(A_CHPLAY, "play", T("Play")); m_add(A_CHSTREAMS, "lib_sort", T("Streams"));
     int pn = live_pinned(it->id); m_add(A_CHPIN, pn ? "minus" : "star", T(pn ? "Remove from favorites" : "Add to favorites"));

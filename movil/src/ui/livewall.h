@@ -3,6 +3,7 @@
    into one texture that fades in; every surface pans a window of it. */
 #ifndef SB_LIVEWALL_H
 #define SB_LIVEWALL_H
+void livewall_kind(int sports); /* Luma: the next card or word is Sports' */
 void livewall_card(float x, float y, float w, float h, float r, int focused); /* the All channels card, whole */
 void livewall_backdrop(float alpha);                                          /* the grid over the whole screen */
 void livewall_hero(float alpha);                                              /* Home's hero behind a live title */

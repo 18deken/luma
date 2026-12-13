@@ -86,8 +86,9 @@ static GLuint soft_tex(void) { static GLuint t; if (t) return t; enum { N = 64 }
 
 /* All channels set as a wordmark: capitals (where the language has them), heavy and tight. x is its anchor for
    align; returns the height used */
+static int wallSports; void livewall_kind(int sports) { wallSports = sports; } /* Luma: the Sports card: the same wall, its own word */
 static const char *word_str(void) {
-  static char wd[128]; static unsigned lg; if (lg != i18n_gen() || !wd[0]) { lg = i18n_gen(); snprintf(wd, sizeof wd, "%s", T("All channels"));
+  static char wd[128]; static unsigned lg; static int ws = -1; if (lg != i18n_gen() || !wd[0] || ws != wallSports) { lg = i18n_gen(); ws = wallSports; snprintf(wd, sizeof wd, "%s", wallSports ? T("Sports") : T("All channels"));
     int ascii = 1; for (const char *p = wd; *p; p++) if ((unsigned char)*p >= 128) ascii = 0; if (ascii) for (char *p = wd; *p; p++) *p = (char)toupper((unsigned char)*p); }
   return wd; }
 float livewall_word(float x, float y, int px, float maxW, int align) {

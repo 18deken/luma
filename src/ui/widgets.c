@@ -257,7 +257,7 @@ static void logo_tint(const char *url, uint32_t *c1, uint32_t *c2) {
 }
 void card_draw_round(const Item *it, float x, float y, float d) {
   float r = d / 2, cx = x + r, cy = y + r;
-  if (!strcmp(it->id, LIVE_ALL_ID)) { livewall_card(x, y, d, d, r, 0); return; } /* the one marked LIVE: the channels' own wall, panning */
+  livewall_kind(!strcmp(it->id, LIVE_SPORTS_ID)); if (LIVE_IS_HUB(it->id)) { livewall_card(x, y, d, d, r, 0); return; } /* the one marked LIVE: the channels' own wall, panning */
   /* a channel: a soft dark glass disc, its logo large on it, a faint glow of the logo's own colour behind */
   const char *art = it->logo[0] ? it->logo : it->poster[0] ? it->poster : it->background; uint32_t c1, c2; logo_tint(art, &c1, &c2);
   gfx_rrect(x, y, d, d, r, RGBA(26, 24, 36, 235)); gfx_rrect_v(x, y, d, d, r, col_alpha(c1, 0.55f), col_alpha(c2, 0.2f)); gfx_rrect_v(x, y, d, d, r, WHITE_A(16), WHITE_A(0));
@@ -305,7 +305,7 @@ int card_marks(const Item *it, float bx, float by, int dir) {
 static void allch_tile(float x, float y, float w, float h) { livewall_card(x, y, w, h, CARD_R, 0); }
 static int card_body(const Item *it, const CardPrep *cp, float x, float y, float w, float h, int wide, int label, int loadArt) {
   int shown; CardPrep own;
-  if (!strcmp(it->id, LIVE_ALL_ID)) { allch_tile(x, y, w, h); return 1; }
+  if (LIVE_IS_HUB(it->id)) { livewall_kind(!strcmp(it->id, LIVE_SPORTS_ID)); allch_tile(x, y, w, h); return 1; }
   if (!cp) { card_prep(&own, it, wide, NULL); cp = &own; } /* a card without its own: resolved here, as before */
   card_art(cp->art, x, y, w, h, CARD_R, wide, loadArt, &shown);
   gfx_clip_push(x, y, w, h);

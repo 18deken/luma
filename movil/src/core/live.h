@@ -10,6 +10,8 @@
 #include "core/stremio.h"
 
 #define LIVE_ALL_ID "__allchannels" /* the band's first card: opens All channels */
+#define LIVE_SPORTS_ID "__sports" /* Luma: the band's second card: opens Sports (All channels with its own tabs) */
+#define LIVE_IS_HUB(id) (!strcmp((id), LIVE_ALL_ID) || !strcmp((id), LIVE_SPORTS_ID)) /* a card that opens the channels, not a channel */
 #define LIVE_TOAST "\002live" /* a toast key: a red LIVE chip before the words */
 
 /* a channel as the catalogs keep it (small: there can be thousands); live_item makes it a card */
@@ -28,7 +30,11 @@ const char *live_list(void);                 /* its id, "" every list */
 int  live_lists(char ids[][12], char names[][64], int max); /* the lists that are on */
 void live_list_set(const char *id);          /* "" every list */
 void live_list_next(void);                   /* every list, then each, then every list again */
-const char *live_list_label(char *buf, size_t cap); /* the picked one's name, or "All lists" */
+const char *live_list_label(char *buf, size_t cap);
+void live_sports(int on);                    /* Luma: Sports open (its catalogs: Today, each league, Sports channels, Events) or not */
+int  live_sports_on(void);
+unsigned live_gen(void);                     /* goes up whenever the catalogs are made again (their channels move: pages pointing at them rebuild) */
+int  live_addon_matches(const void *want, int (*hit)(const void *, const char *), const LiveCh **out, int max); /* the addons' live channels a test finds */ /* the picked one's name, or "All lists" */
 
 /* starting a channel: from (the list it was picked in) becomes the line-up (NULL: the one kept, else the band, else
    its catalog); zap: from the player (the picture playing stays until the new one is found) */

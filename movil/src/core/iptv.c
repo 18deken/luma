@@ -392,6 +392,7 @@ int iptv_epg_lines(const char *id, char *nowLine, size_t ncap, float *progress, 
   return got; }
 int iptv_groups(void) { return cur.ng; }
 int iptv_group(int g, const char **title, const LiveCh **ch) { if (g < 0 || g >= cur.ng) return -1; if (title) *title = cur.g[g].title; if (ch) *ch = cur.g[g].ch; return cur.g[g].n; }
+const char *iptv_group_url(int g, int k) { if (g < 0 || g >= cur.ng || k < 0 || k >= cur.g[g].n) return ""; return cur.g[g].url[k]; }
 const char *iptv_group_src(int g, const char **raw) { if (g < 0 || g >= cur.ng) return ""; if (raw) *raw = cur.g[g].raw[0] ? cur.g[g].raw : cur.g[g].title; return cur.g[g].src; }
 int iptv_is(const char *id) { return id && !strncmp(id, "iptv:", 5); }
 int iptv_count(void) { pthread_mutex_lock(&SM); int n = nS; pthread_mutex_unlock(&SM); return n; }

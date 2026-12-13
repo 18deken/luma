@@ -1010,7 +1010,7 @@ void app_play(const Stream *s, const char *type, const char *id, const char *vid
 void app_open_item(const Item *it) {
   if (!strcmp(it->type, "collection")) { DetailParams p; memset(&p, 0, sizeof p); p.it = *it; app_go(SCR_SIM, &p, 0); return; } /* a collection's card: its page (the Similar grid, its titles) */
   if (live_type(it->type)) { /* a channel: straight to a stream that sends a picture (All channels: its page) */
-    if (!strcmp(it->id, LIVE_ALL_ID)) { hub_open(0, NULL); return; } /* the live hub */
+    if (LIVE_IS_HUB(it->id)) { live_sports(!strcmp(it->id, LIVE_SPORTS_ID)); hub_open(0, NULL); return; } /* the live hub (Luma: or Sports, the hub with its own tabs) */
     const Item *row = NULL; int n = (SCR == SCR_HOME || SCR == SCR_DISC) ? board_row_items(it->id, &row) : 0; live_start(it, row, n, 0); return; }
   if (it->cw) { Stream st; if (sb_resume_stream(it->id, it->videoId, &st)) { app_play(&st, it->type, it->id, it->videoId, 0); return; }
     /* nothing kept on this TV (watched on a phone, the web, another TV, or the kept one no longer good): with best stream
@@ -1026,7 +1026,7 @@ void app_open_item(const Item *it) {
 int app_ok_plays(const Item *it) {
   static char kid[SB_ID * 2 + 8]; static int last, po = -1; char k[sizeof kid]; int p = player_open();
   snprintf(k, sizeof k, "%s|%s|%d|%d", it->id, it->videoId, it->cw, best_on()); if (!strcmp(k, kid) && p == po) return last; snprintf(kid, sizeof kid, "%s", k); po = p;
-  if (live_type(it->type)) return last = strcmp(it->id, LIVE_ALL_ID) != 0;
+  if (live_type(it->type)) return last = !LIVE_IS_HUB(it->id) != 0;
   if (!it->cw) return last = 0;
   Stream st; if (sb_resume_stream(it->id, it->videoId, &st)) return last = 1;
   return last = best_on() && it->videoId[0] && (strcmp(it->type, "series") || strcmp(it->videoId, it->id)); }
@@ -1035,7 +1035,7 @@ int app_ok_plays(const Item *it) {
    knows the episode), and holding OK opens the title's page, not its menu. Channels as always. Discover's For you
    shelf too (its unit shows the Play pill) */
 int play_home_on(void);
-static int home_title(const Item *it) { return (SCR == SCR_HOME || (SCR == SCR_DISC && board_shelf_card())) && play_home_on() && !live_type(it->type) && strcmp(it->id, LIVE_ALL_ID); }
+static int home_title(const Item *it) { return (SCR == SCR_HOME || (SCR == SCR_DISC && board_shelf_card())) && play_home_on() && !live_type(it->type) && !LIVE_IS_HUB(it->id); }
 static int home_play_key(const Item *it) {
   if (!home_title(it)) return 0;
   if (SCR == SCR_DISC) taste_row_opened(it->id); /* (a For you pick played straight from its shelf) */
