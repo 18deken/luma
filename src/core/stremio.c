@@ -15,6 +15,7 @@
 #include "core/profcarry.h"
 #include "core/json.h"
 #include "core/i18n.h"
+#include "core/tmdb.h"
 #include "core/addons.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -472,7 +473,10 @@ const char *sb_bg_mid(const Item *it, char *buf, size_t cap) { bg_of(it, buf, ca
   else if (find_in(buf, "image.tmdb.org/t/p/")) replace_in(buf, cap, "/t/p/original/", "/t/p/w1280/");
   if (pic_hidpi()) replace_in(buf, cap, "/t/p/w1280/", "/t/p/original/"); /* (the whole screen's backdrop, 3840 wide where TMDB has it; Metahub's largest is 1920) */
   return buf; }
-const char *sb_logo_of(const Item *it, char *buf, size_t cap) { if (it->logo[0]) copy_str(buf, cap, it->logo); else if (sb_is_imdb(it->id)) snprintf(buf, cap, "https://images.metahub.space/logo/medium/%s/img", it->id); else buf[0] = 0; return buf; }
+const char *sb_logo_of(const Item *it, char *buf, size_t cap) {
+  if (tmdb_wanted(it->id)) { int st = tmdb_state(it->type, it->id, 1); const TmdbLoc *L = st == TMDB_READY ? tmdb_loc(it->type, it->id, 1) : NULL; /* Luma: one logo everywhere: TMDB's (the app's language, then English) */
+    if (L && L->logo && *L->logo) { copy_str(buf, cap, L->logo); return buf; } if (st == TMDB_PENDING) { buf[0] = 0; return buf; } } /* (asked: none shown until it comes, never another one first) */
+  if (it->logo[0]) copy_str(buf, cap, it->logo); else if (sb_is_imdb(it->id)) snprintf(buf, cap, "https://images.metahub.space/logo/medium/%s/img", it->id); else buf[0] = 0; return buf; }
 /* "2h 10min", "130 min", "1 h 5 m" (a year or a year span is not a count of minutes) */
 static int unit_at(const char *q, char u, const char *longs[]) {
   if (*q != u) return 0; q++; for (int i = 0; longs[i]; i++) { size_t n = strlen(longs[i]); if (!strncmp(q, longs[i], n)) { q += n; break; } }
@@ -516,7 +520,7 @@ typedef struct { char type[16], id[SB_ID], key[SB_ID + 32]; void (*cb)(cJSON *, 
 static MetaReq *metaWatch[16]; /* the ones whose addon request is out: sb_meta_tick looks at how long */
 static void watch_set(MetaReq *r, int on) { int f = -1; for (int i = 0; i < 16; i++) { if (metaWatch[i] == r) { if (!on) metaWatch[i] = NULL; return; } if (!metaWatch[i] && f < 0) f = i; } if (on && f >= 0) metaWatch[f] = r; }
 static int meta_imdb_ok(const char *id) { size_t n = strlen(id); if (n < 3 || n > 20 || id[0] != 't' || id[1] != 't') return 0; for (size_t i = 2; i < n; i++) if (id[i] < '0' || id[i] > '9') return 0; return 1; }
-static int meta_can_rescue(const MetaReq *r) { return !r->rescued && !r->won && !r->fresh && !r->askedCine && r->hasCine && (!strcmp(r->type, "movie") || !strcmp(r->type, "series")) && meta_imdb_ok(r->id); }
+static int meta_can_rescue(const MetaReq *r) { return !strncmp(i18n_lang(), "en", 2) /* (Luma: another language: TMDB answers, never English Cinemeta racing it) */ && !r->rescued && !r->won && !r->fresh && !r->askedCine && r->hasCine && (!strcmp(r->type, "movie") || !strcmp(r->type, "series")) && meta_imdb_ok(r->id); }
 static void meta_publish(MetaReq *r, cJSON *m, const unsigned char *b, size_t n) { /* b: an addon's answer as it came, kept on disk */
   r->won = 1; watch_set(r, 0);
   if (b) { char ck[SB_ID + 48]; meta_ck(ck, sizeof ck, r->key); cache_write(ck, b, n); } /* ({"meta":...}: printing a series' tree again took a frame) */
@@ -1141,7 +1145,7 @@ int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int m
 /* only >= 0: that one of the addons serving the video (in the user's order), alone */
 static unsigned streams_req(const char *type, const char *vid, int only, StreamPartCb part, StreamDoneCb done, StreamAnsCb ans, void *ud) {
   if (iptv_is(vid)) { (void)type; (void)only; (void)ans; probeNext = 0; return iptv_streams(vid, part, done, ud); }
-  if (sports_is(vid)) { probeNext = 0; return sports_streams(vid, part, done, ud); } /* (Luma: a game: the channels that carry it) */ /* (Luma: an IPTV channel answers with its own address) */
+  if (sports_is(vid)) { probeNext = 0; return sports_streams(vid, part, done, ud, only >= 0); } /* (Luma: a game: the channels that carry it) */ /* (Luma: an IPTV channel answers with its own address) */
   cJSON *a = sb_addons(); StreamReq *r = calloc(1, sizeof *r); r->tok = ++streamTok; r->part = part; r->done = done; r->ans = ans; r->ud = ud; r->keep = probeNext; copy_str(r->vid, sizeof r->vid, vid);
   const cJSON *own = video_streams(type, vid);
   if (own && only > 0) own = NULL, a = NULL; /* (its own list is the one group) */

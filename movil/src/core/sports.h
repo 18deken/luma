@@ -12,7 +12,7 @@ int  sports_leagues(void);
 const char *sports_league_name(int i);
 int  sports_games(int league, LiveCh *out, int max); /* today's games (league -1: all), on now first, then to come, then over */
 int  sports_is(const char *id);             /* "sport:" */
-unsigned sports_streams(const char *id, StreamPartCb part, StreamDoneCb done, void *ud); /* where a game is on */
+unsigned sports_streams(const char *id, StreamPartCb part, StreamDoneCb done, void *ud, int merge); /* merge: one list (the player's Sources) */ /* where a game is on */
 int  sports_channel(const char *name);      /* a sports channel by its name */
 int  sports_event_group(const char *title); /* an IPTV group of events (PPV, games) */
 /* the score cards (Home's Scores row, the Scores page) */

@@ -84,15 +84,14 @@ static void *worker(void *a) { (void)a;
   char d0[12], d1[12]; strftime(d0, sizeof d0, "%Y%m%d", &l0); strftime(d1, sizeof d1, "%Y%m%d", &l1);
   char dm[12]; { struct tm lm; localtime_r(&now, &lm); strftime(dm, sizeof dm, "%Y%m%d", &lm); }
   for (int i = 0; i < NLG; i++) { int before = n, st = 0;
-    /* the three days at once in Spanish; refused (ESPN answers 400 to some leagues' ranges): the plain range, then day by day */
-    for (int a = 0; a < 5; a++) { const char *dd = a < 2 ? NULL : a == 2 ? d0 : a == 3 ? dm : d1; char url[400], dr[24];
-      if (a == 1 && st == 200) break; if (a == 2 && st == 200) break;
-      if (dd) snprintf(dr, sizeof dr, "%s", dd); else snprintf(dr, sizeof dr, "%s-%s", d0, d1);
-      snprintf(url, sizeof url, "https://site.api.espn.com/apis/site/v2/sports/%s/%s/scoreboard?dates=%s%s", LG[i].sport, LG[i].league, dr, a == 0 ? "&lang=es&region=mx&limit=200" : "");
+    /* day by day (ESPN refuses a range for most leagues): in Spanish, and a day refused so, plainly */
+    for (int a = 0; a < 6; a++) { const char *dd = a / 2 == 0 ? d0 : a / 2 == 1 ? dm : d1; char url[400];
+      if ((a & 1) && st == 200) continue; /* (that day came in Spanish) */
+      snprintf(url, sizeof url, "https://site.api.espn.com/apis/site/v2/sports/%s/%s/scoreboard?dates=%s%s", LG[i].sport, LG[i].league, dd, (a & 1) ? "" : "&lang=es&region=mx&limit=200");
       size_t len = 0; int s1 = 0; unsigned char *b = net_fetch_sync(url, &len, &s1, 15000); cJSON *j = b && s1 == 200 ? cJSON_Parse((const char *)b) : NULL;
-      if (s1 != 200) fprintf(stderr, "[sports] %s: HTTP %d (try %d)%s%.120s\n", LG[i].name, s1, a, b && len ? ": " : "", b && len ? (const char *)b : "");
-      free(b); if (a == 0 || a == 1 || s1 == 200) st = s1;
-      if (j) { int m0 = n; parse_league(i, j, tmp, &n); for (int k = m0; k < n; k++) for (int q = before; q < m0; q++) if (!strcmp(tmp[q].id, tmp[k].id)) { tmp[k--] = tmp[--n]; break; } } /* (day by day: a game twice, once) */
+      if (s1 != 200) fprintf(stderr, "[sports] %s %s: HTTP %d%s\n", LG[i].name, dd, s1, (a & 1) ? "" : " (in Spanish)");
+      free(b); st = s1;
+      if (j) { int m0 = n; parse_league(i, j, tmp, &n); for (int k = m0; k < n; k++) for (int q = before; q < m0; q++) if (!strcmp(tmp[q].id, tmp[k].id)) { tmp[k--] = tmp[--n]; break; } } /* (a game on two days, once) */
       cJSON_Delete(j); }
     /* today's only (local): those of yesterday still on, those of tomorrow out */
     struct tm lt; localtime_r(&now, &lt); lt.tm_hour = lt.tm_min = lt.tm_sec = 0; lt.tm_isdst = -1; long long dayFrom = (long long)mktime(&lt), dayTo = dayFrom + 86400 + 4 * 3600;
@@ -181,12 +180,15 @@ static int ch_hits(const Want *w, const char *name) { /* 2: a channel named afte
   if (w->ev[0] && strlen(w->ev) >= 6 && strstr(c, w->ev)) return 2;
   for (int i = 0; i < w->nbc; i++) if (!strcmp(c, w->bc[i])) return 1;
   return 0; }
-typedef struct { StreamPartCb part; StreamDoneCb done; void *ud; int idx, pending, total; StreamGroup ig; } Fwd; /* ig: the IPTV lists' channels, handed over on the next frame */
-static void fwd_part(StreamGroup *g, int gi, void *ud) { Fwd *f = ud; (void)gi; if (g && g->n) f->total++; int at = f->idx < 1 ? 1 : f->idx; f->idx = at + 1; if (f->part) f->part(g, at, f->ud); else if (g) free(g->items); }
-static void fwd_done(int total, void *ud) { Fwd *f = ud; (void)total; if (--f->pending > 0) return; if (f->done) f->done(f->total, f->ud); free(f); }
-static void iptv_answer(int st, const unsigned char *b, size_t n, void *ud) { (void)st; (void)b; (void)n; Fwd *f = ud; if (f->ig.n) { StreamGroup g = f->ig; memset(&f->ig, 0, sizeof f->ig); f->total++; if (f->part) f->part(&g, 0, f->ud); else free(g.items); } fwd_done(0, ud); }
-unsigned sports_streams(const char *id, StreamPartCb part, StreamDoneCb done, void *ud) {
-  static unsigned tok = 0x5f000000u; Fwd *f = calloc(1, sizeof *f); if (!f) { if (done) done(0, ud); return ++tok; } f->part = part; f->done = done; f->ud = ud; f->pending = 1;
+typedef struct { StreamPartCb part; StreamDoneCb done; void *ud; int idx, pending, total, merge; StreamGroup ig, acc; } Fwd; /* merge: one list, given whole each time it grows (the player's Sources: a group is replaced by each part) */ /* ig: the IPTV lists' channels, handed over on the next frame */
+static void fwd_merge(Fwd *f, StreamGroup *g, int first) { /* g's streams into the one list (first: at its top), then the whole list handed over */
+  if (g && g->n) { Stream *m = realloc(f->acc.items, sizeof(Stream) * (size_t)(f->acc.n + g->n)); if (m) { f->acc.items = m; if (first) { memmove(m + g->n, m, sizeof(Stream) * (size_t)f->acc.n); memcpy(m, g->items, sizeof(Stream) * (size_t)g->n); } else memcpy(m + f->acc.n, g->items, sizeof(Stream) * (size_t)g->n); f->acc.n += g->n; } }
+  if (g) free(g->items); if (!f->acc.n) return; StreamGroup c; memset(&c, 0, sizeof c); cpy(c.name, sizeof c.name, T("Where it's on")); c.items = malloc(sizeof(Stream) * (size_t)f->acc.n); if (!c.items) return; memcpy(c.items, f->acc.items, sizeof(Stream) * (size_t)f->acc.n); c.n = f->acc.n; f->total = 1; if (f->part) f->part(&c, 0, f->ud); else free(c.items); }
+static void fwd_part(StreamGroup *g, int gi, void *ud) { Fwd *f = ud; (void)gi; if (g) fprintf(stderr, "[sports] %s: %d stream(s)\n", g->name[0] ? g->name : "an addon", g->n); if (f->merge) { fwd_merge(f, g, 1); return; } if (g && g->n) f->total++; int at = f->idx < 1 ? 1 : f->idx; f->idx = at + 1; if (f->part) f->part(g, at, f->ud); else if (g) free(g->items); }
+static void fwd_done(int total, void *ud) { Fwd *f = ud; (void)total; if (--f->pending > 0) return; if (f->done) f->done(f->total, f->ud); free(f->acc.items); free(f); }
+static void iptv_answer(int st, const unsigned char *b, size_t n, void *ud) { (void)st; (void)b; (void)n; Fwd *f = ud; if (f->ig.n && f->merge) { StreamGroup g = f->ig; memset(&f->ig, 0, sizeof f->ig); fwd_merge(f, &g, 0); } else if (f->ig.n) { StreamGroup g = f->ig; memset(&f->ig, 0, sizeof f->ig); f->total++; if (f->part) f->part(&g, 0, f->ud); else free(g.items); } fwd_done(0, ud); }
+unsigned sports_streams(const char *id, StreamPartCb part, StreamDoneCb done, void *ud, int merge) {
+  static unsigned tok = 0x5f000000u; Fwd *f = calloc(1, sizeof *f); if (!f) { if (done) done(0, ud); return ++tok; } f->part = part; f->done = done; f->ud = ud; f->pending = 1; f->merge = merge;
   int li = atoi(id + 6); const char *eid = strchr(id + 6, ':'); const Ev *e = NULL; if (eid) for (int i = 0; i < nE; i++) if (E[i].lg == li && !strcmp(E[i].id, eid + 1)) e = &E[i];
   if (!e) { fprintf(stderr, "[sports] %s: not in today's games\n", id); net_file("", iptv_answer, f); return ++tok; }
   Want w; want_of(e, &w);

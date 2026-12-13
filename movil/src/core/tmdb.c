@@ -141,7 +141,7 @@ static cJSON *fetch(const Job *j, int *err, int *none) {
   if (!*kind) { cJSON_Delete(f); *none = 1; return NULL; }
   int tid = (int)js_num(!strcmp(kind, "tv") ? tv : mv, "id", 0); cJSON_Delete(f);
   char il[3]; snprintf(il, sizeof il, "%s", j->lang); const char *rg = j->lang[2] == '-' ? j->lang + 3 : ""; /* pt-BR: the words of "pt" in "BR", the pictures of "pt" */
-  snprintf(p, sizeof p, "/%s/%d?language=%s&append_to_response=images,translations&include_image_language=%s", kind, tid, j->lang, il);
+  snprintf(p, sizeof p, "/%s/%d?language=%s&append_to_response=images,translations&include_image_language=%s,en", kind, tid, j->lang, il);
   cJSON *d = tmdb_get(p, j->key, &st);
   if (!d || !js_num(d, "id", 0)) { cJSON_Delete(d); *err = E_NET; return NULL; }
   const char *name = "", *ov = ""; const cJSON *t;
@@ -155,6 +155,7 @@ static cJSON *fetch(const Job *j, int *err, int *none) {
   cJSON_ArrayForEach(t, js_arr(d, "genres")) { const char *g = js_str(t, "name", ""); if (*g) cJSON_AddItemToArray(gs, cJSON_CreateString(g)); }
   cJSON_AddItemToObject(v, "genres", gs);
   const cJSON *im = js_obj(d, "images"); const char *lg = best_image(js_arr(im, "logos"), il), *po = best_image(js_arr(im, "posters"), il); char u[600];
+  if (!*lg) lg = best_image(js_arr(im, "logos"), "en"); /* Luma: none in the app's language: TMDB's English one (the title page's rule), never another site's */
   snprintf(u, sizeof u, "%s%s", *lg ? IMG : "", lg); cJSON_AddStringToObject(v, "logo", u);
   snprintf(u, sizeof u, "%s%s", *po ? IMG : "", po); cJSON_AddStringToObject(v, "poster", u);
   cJSON *eps = cJSON_CreateObject(); cJSON_AddItemToObject(v, "eps", eps);
@@ -184,7 +185,7 @@ static void prune(void) { /* keep the folder small: the oldest out past 800 titl
   free(fl);
 }
 static void run(Job *j) {
-  char path[1400]; snprintf(path, sizeof path, "%s/%s_%s.json", locDir, j->lang, j->id);
+  char path[1400]; snprintf(path, sizeof path, "%s/%s_%s_l2.json", locDir, j->lang, j->id); /* (l2: Luma's logo rule, TMDB English when none in the language; the older files age out) */
   char *t = read_file(path, NULL); cJSON *c = t ? cJSON_Parse(t) : NULL; free(t);
   const cJSON *cv0 = js_obj(c, "v");
   if (cv0 && now_ms() - js_num(c, "at", 0) < FRESH_MS && (j->light || !js_num(cv0, "lt", 0))) { /* on disk and fresh */

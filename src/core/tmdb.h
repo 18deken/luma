@@ -21,8 +21,8 @@ typedef struct {
 
 enum { TMDB_OFF = 0, TMDB_PENDING, TMDB_READY, TMDB_NONE };
 /* how long a screen holds its English art back for the translation, as the page does */
-#define TMDB_WAIT_CARD 0.7f   /* a card near the cursor: its translated poster */
-#define TMDB_WAIT_HERO 0.7f   /* the hero */
+#define TMDB_WAIT_CARD 2.0f   /* a card near the cursor: its translated poster */
+#define TMDB_WAIT_HERO 2.0f   /* the hero */
 #define TMDB_WAIT_PAGE 1.5f   /* a title page */
 
 void tmdb_init(void);                 /* after store_init and i18n_init; otherwise done on first use */
