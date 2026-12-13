@@ -1133,6 +1133,7 @@ static int probeNext; /* (the next request is the check's: its answers kept) */
 unsigned sb_streams_probe(const char *type, const char *vid, int which, StreamPartCb part, StreamDoneCb done, void *ud) { probeNext = 1; unsigned t = streams_req(type, vid, which, part, done, NULL, ud); probeNext = 0; return t; }
 int sb_stream_addons(const char *type, const char *vid, char (*names)[96], int max) {
   if (video_streams(type, vid)) { if (max > 0) copy_str(names[0], 96, T("This title")); return max > 0; }
+  if (sports_is(vid)) { if (max > 0) copy_str(names[0], 96, T("Where it's on")); return max > 0; } /* Luma: a game: one group, the IPTV and addon channels that carry it (streams_req answers it whole) */
   cJSON *a = sb_addons(); const cJSON *ad; int n = 0;
   if (a) cJSON_ArrayForEach(ad, a) { if (n >= max) break; if (!addon_serves(ad, "stream", type, vid)) continue; copy_str(names[n++], 96, addon_name(ad)); }
   return n;

@@ -11,6 +11,8 @@
 #include "core/json.h"
 #include "core/i18n.h"
 #include "core/app.h"
+#include "core/stremio.h"
+#include "core/addons.h"
 #include "cJSON.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -38,6 +40,19 @@ static const League LG[] = {
 typedef struct { char id[24], title[96], detail[48], logo[300], hlogo[300], alogo[300], sa[8], sh[8]; char home[3][48], away[3][48], bc[8][40]; int lg, state, nbc, day, teams; long long start; double chg; } Ev; /* day: 0 today, 1 tomorrow; chg: when its score last changed (the cards' pulse) */ /* state: 0 to come, 1 on now, 2 over */
 static Ev E[MAXEV], EN[MAXEV]; static int nE, nEN, ready, busy; static unsigned gen = 1, listGen = 1, listSig; static double lastAt = -1e9, seenAt = -1e9; static int open_; static pthread_mutex_t M = PTHREAD_MUTEX_INITIALIZER;
 static void ev_name(const Ev *e, char *out, size_t cap);
+static void cpy(char *d, size_t cap, const char *s);
+/* Luma: the sports addons' events (an addon with catalogs of its own kind, "sport", "events": Sports Streams and the like),
+   asked with the schedule, so a game's sources take their event's streams too */
+#define MAXAC 12
+#define MAXAE 400
+typedef struct { char url[SB_ADDON_REQ + 256], type[16]; } AdCat; typedef struct { char id[160], type[16], name[160]; } AdEv;
+static AdCat AC[MAXAC]; static int nAC; static AdEv AE[MAXAE], AEN[MAXAE]; static int nAE, nAEN;
+static int odd_type(const char *t) { return t && *t && strcmp(t, "movie") && strcmp(t, "series") && strcmp(t, "anime") && strcmp(t, "other") && strcmp(t, "tv") && strcmp(t, "channel"); }
+static void ad_cats(void) { nAC = 0; cJSON *a = sb_addons(); const cJSON *ad; if (!a) return; /* (main thread: the addon list is its) */
+  cJSON_ArrayForEach(ad, a) { if (!sb_addon_on(ad)) continue; const cJSON *cats = js_arr(js_obj(ad, "manifest"), "catalogs"), *cat; char base[SB_ADDON_BASE], aq[SB_ADDON_Q]; int got = 0;
+    cJSON_ArrayForEach(cat, cats) { const char *t = js_str(cat, "type", ""), *id = js_str(cat, "id", ""); if (!odd_type(t) || !*id || nAC >= MAXAC || got >= 4) continue;
+      const cJSON *rq = js_arr(cat, "extraRequired"); if (rq && cJSON_GetArraySize(rq) > 0) continue; { int req = 0; const cJSON *x; cJSON_ArrayForEach(x, js_arr(cat, "extra")) if (cJSON_IsTrue(cJSON_GetObjectItem(x, "isRequired"))) req = 1; if (req) continue; }
+      if (!got) { addon_base(ad, base, sizeof base); addon_query(ad, aq, sizeof aq); } AdCat *c = &AC[nAC++]; got++; addon_url(c->url, sizeof c->url, base, "catalog", t, id, NULL); addon_q_add(c->url, sizeof c->url, aq); cpy(c->type, sizeof c->type, t); } } }
 static void cpy(char *d, size_t cap, const char *s) { snprintf(d, cap, "%s", s ? s : ""); }
 static long long iso_time(const char *s) { int y, mo, d, h = 0, mi = 0; if (!s || sscanf(s, "%d-%d-%dT%d:%d", &y, &mo, &d, &h, &mi) < 3) return 0; struct tm t; memset(&t, 0, sizeof t); t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; return (long long)timegm(&t); }
 
@@ -84,16 +99,20 @@ static void *worker(void *a) { (void)a;
     int w = before; for (int k = before; k < n; k++) if ((tmp[k].start >= dayFrom - 3600 && tmp[k].start < dayFrom + 2 * 86400) || tmp[k].state == 1) { tmp[k].day = tmp[k].state != 1 && tmp[k].start >= dayTo ? 1 : 0; tmp[w++] = tmp[k]; } n = w; (void)dayTo; /* (today's, and tomorrow's for the scores' Tomorrow) */
     (void)st; }
   qsort(tmp, (size_t)n, sizeof(Ev), ev_cmp);
-  pthread_mutex_lock(&M); memcpy(EN, tmp, sizeof(Ev) * (size_t)n); nEN = n; ready = 1; busy = 0; pthread_mutex_unlock(&M);
+  static AdEv ae[MAXAE]; int nae = 0; static time_t aeAt; int aeDo = now - aeAt >= 300 || !aeAt; if (aeDo) aeAt = now; /* (the addons' events: every 5 minutes at most) */
+  for (int c = 0; aeDo && c < nAC; c++) { size_t len = 0; int s1 = 0; unsigned char *b = net_fetch_sync(AC[c].url, &len, &s1, 15000); cJSON *j = b && s1 == 200 ? cJSON_Parse((const char *)b) : NULL; free(b); int before = nae; const cJSON *m;
+    cJSON_ArrayForEach(m, js_arr(j, "metas")) { if (nae >= MAXAE) break; const char *id = js_str(m, "id", ""), *nm = js_str(m, "name", ""); if (!*id || !*nm) continue; AdEv *x = &ae[nae++]; cpy(x->id, sizeof x->id, id); cpy(x->name, sizeof x->name, nm); cpy(x->type, sizeof x->type, js_str(m, "type", AC[c].type)); }
+    cJSON_Delete(j); fprintf(stderr, "[sports] addon events: %d from a %s catalog%s\n", nae - before, AC[c].type, s1 == 200 ? "" : " (no answer)"); }
+  pthread_mutex_lock(&M); memcpy(EN, tmp, sizeof(Ev) * (size_t)n); nEN = n; if (aeDo) { memcpy(AEN, ae, sizeof(AdEv) * (size_t)nae); nAEN = nae; } ready = 1; busy = 0; pthread_mutex_unlock(&M);
   fprintf(stderr, "[sports] today: %d games\n", n); return NULL; }
 void sports_open(int on) { open_ = on; if (on) { double now = app_now(); if (now - lastAt > 120) lastAt = -1e9; } }
 int sports_is_open(void) { return open_; }
 void sports_tick(void) {
   pthread_mutex_lock(&M); if (ready) { double t = app_now(); for (int i = 0; i < nEN; i++) { EN[i].chg = 0; for (int k = 0; k < nE; k++) if (!strcmp(E[k].id, EN[i].id) && E[k].lg == EN[i].lg) { EN[i].chg = strcmp(E[k].sa, EN[i].sa) || strcmp(E[k].sh, EN[i].sh) ? t : E[k].chg; break; } }
       unsigned ls = 2166136261u; for (int i = 0; i < nEN; i++) for (const char *q = EN[i].id; *q; q++) ls = (ls ^ (unsigned char)*q) * 16777619u; if (ls != listSig) { listSig = ls; listGen++; }
-      memcpy(E, EN, sizeof(Ev) * (size_t)nEN); nE = nEN; ready = 0; gen++; } int b = busy; pthread_mutex_unlock(&M);
+      memcpy(E, EN, sizeof(Ev) * (size_t)nEN); nE = nEN; memcpy(AE, AEN, sizeof(AdEv) * (size_t)nAEN); nAE = nAEN; ready = 0; gen++; } int b = busy; pthread_mutex_unlock(&M);
   double now = app_now(), every = now - seenAt < 3 ? 30 : open_ ? 120 : 1800; /* (the scores on screen: every 30 s) */ if (b || now - lastAt < every || !app_splash_done) return; lastAt = now;
-  pthread_mutex_lock(&M); busy = 1; pthread_mutex_unlock(&M); pthread_t t; if (pthread_create(&t, NULL, worker, NULL)) { pthread_mutex_lock(&M); busy = 0; pthread_mutex_unlock(&M); } else pthread_detach(t); }
+  ad_cats(); pthread_mutex_lock(&M); busy = 1; pthread_mutex_unlock(&M); pthread_t t; if (pthread_create(&t, NULL, worker, NULL)) { pthread_mutex_lock(&M); busy = 0; pthread_mutex_unlock(&M); } else pthread_detach(t); }
 unsigned sports_gen(void) { return gen; }
 unsigned sports_list_gen(void) { return listGen; }
 void sports_scores_seen(void) { seenAt = app_now(); if (lastAt > seenAt - 1e8 && seenAt - lastAt > 30) lastAt = -1e9; } /* (shown again after a while: asked at once) */
@@ -181,6 +200,8 @@ unsigned sports_streams(const char *id, StreamPartCb part, StreamDoneCb done, vo
   /* the addons' live channels: each one's own streams asked (a few at most) */
   const LiveCh *ac[6]; int na = live_addon_matches(&w, (int (*)(const void *, const char *))ch_hits, ac, 6);
   for (int i = 0; i < na; i++) { f->pending++; sb_streams(ac[i]->type[0] ? ac[i]->type : "tv", ac[i]->id, fwd_part, fwd_done, f); }
-  fprintf(stderr, "[sports] %s: %d IPTV channel(s), %d addon channel(s)\n", e->title, n, na);
+  /* the sports addons' events named after the game (Sports Streams and the like): their own streams */
+  int nx = 0; for (int i = 0; i < nAE && nx < 4; i++) if (ch_hits(&w, AE[i].name) == 2) { int dup = 0; for (int k = 0; k < i; k++) if (!strcmp(AE[k].id, AE[i].id)) dup = 1; if (dup) continue; nx++; f->pending++; sb_streams(AE[i].type, AE[i].id, fwd_part, fwd_done, f); }
+  fprintf(stderr, "[sports] %s: %d IPTV channel(s), %d addon channel(s), %d addon event(s)\n", e->title, n, na, nx);
   net_file("", iptv_answer, f); /* (answered on the next frame, never inside this call) */
   return ++tok; }
