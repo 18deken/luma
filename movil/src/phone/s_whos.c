@@ -94,7 +94,6 @@ static void ed_save_name(void) {
 static void ed_back(int a, int b) { (void)a; (void)b; ed_save_name(); if (W.edFrom) { close_page(); return; } set_mode(M_PICK); }
 static void ed_field(int a, int b) { (void)a; (void)b; W.editing = 1; phone_keyboard(1); }
 static void ed_face(int g, int b) { (void)b; W.seed = face_starters[g]; if (!W.isNew) profiles_set_face(W.edId, W.seed, W.pal); pplat_haptic_k(HK_TICK, 0.5f); }
-static void ed_pal(int g, int b) { (void)b; W.pal = g; if (!W.isNew) profiles_set_face(W.edId, W.seed, W.pal); pplat_haptic_k(HK_TICK, 0.5f); }
 static void ed_lock(int a, int b) { (void)a; (void)b; if (W.isNew) { ed_save_name(); if (W.isNew) return; }
   if (profiles_locked(W.edId)) { profiles_set_pin(W.edId, NULL); pplat_haptic_k(HK_TICK, 0.6f); } else pin_open(W.edId, PIN_SET); }
 static void ed_del_down(int a, int b) { (void)a; (void)b; } /* (only a hold deletes: see the draw) */
@@ -177,21 +176,16 @@ static void draw_edit(float a) {
   float y = fy + 92 + 44;
   /* the faces */
   text_draw(T("Face"), PAD + 8, y, F_SMALL, 800, col_alpha(TXT3, a), 0.6f, 0, ALIGN_START); y += 46;
-  W.fsY = y; { float d = 112, gap = 18, rw = FACE_STARTERS * (d + gap) - gap + 2 * PAD; W.fs.max = fmaxf(0, rw - SB_W); ph_drag(0, y - 10, SB_W, d + 20, &W.fs, 0); scroll_tick(&W.fs);
-    gfx_clip_push(0, y - 12, SB_W, d + 24);
-    for (int g = 0; g < FACE_STARTERS; g++) { float cx = PAD + d / 2 + g * (d + gap) - W.fs.pos, ccy = y + d / 2; if (cx < -d || cx > SB_W + d) continue;
-      int on = face_kind(W.seed) == face_kind(face_starters[g]); if (on) gfx_ring_out(cx - d / 2, ccy - d / 2, d, d, d / 2, 4, col_alpha(ACC, a));
-      face_draw(face_starters[g], W.pal, cx, ccy, d, NULL, a); hit_act(cx - d / 2, ccy - d / 2, d, d, ed_face, g, 0); }
-    gfx_clip_pop(); y += d + 40; }
-  /* the colours: big, five to a row upright (four rows), ten sideways */
-  text_draw(T("Colour"), PAD + 8, y, F_SMALL, 800, col_alpha(TXT3, a), 0.6f, 0, ALIGN_START); y += 46;
-  { int per = SB_W > SB_H ? 10 : 5, rows = (FACE_PALETTES + per - 1) / per; float cw = (SB_W - 2 * PAD) / per, r = fminf(SB_W > SB_H ? 36 : 48, cw / 2 - 10), gap = 22;
-    for (int g = 0; g < FACE_PALETTES; g++) { float cx = PAD + cw / 2 + (g % per) * cw, ccy = y + r + (g / per) * (2 * r + gap); uint32_t gr, fg; face_colors(g, &gr, &fg);
-      float pk = press_k(cx - r, ccy - r, 2 * r, 2 * r), sc = 1 - 0.08f * pk; gfx_scale_push(sc, sc, cx, ccy);
-      if (g == W.pal) gfx_ring_out(cx - r, ccy - r, 2 * r, 2 * r, r, 4, col_alpha(TXT, a)); gfx_circle(cx, ccy, r, col_alpha(gr | 0xff000000u, a));
-      if (g == W.pal) icon_draw("ph_check", cx - 18, ccy - 18, 36, col_alpha(BLACK_A(170), a)); gfx_scale_pop();
-      hit_act(cx - cw / 2, ccy - r - gap / 2, cw, 2 * r + gap, ed_pal, g, 0); }
-    y += rows * (2 * r + gap) + 24; }
+  W.fsY = y; /* (Luma: the avatars, a grid: four across upright, eight sideways; the editor scrolls) */
+  { int per = SB_W > SB_H ? 8 : 4; float cw = (SB_W - 2 * PAD) / per, d = fminf(cw - 22, 200), gap = 22, rows = (FACE_STARTERS + per - 1) / per;
+    for (int g = 0; g < FACE_STARTERS; g++) { float cx = PAD + cw / 2 + (g % per) * cw, ccy = y + d / 2 + (g / per) * (d + gap); if (ccy + d < 0 || ccy - d > SB_H) continue;
+      if (app_rtl()) cx = SB_W - cx;
+      int on = face_kind(W.seed) == g, used = 0; for (int i = 0; i < profiles_count(); i++) { const Profile *pp = profiles_at(i); if ((W.isNew || strcmp(pp->id, W.edId)) && face_kind(pp->seed) == g) used = 1; }
+      float pk = press_k(cx - d / 2, ccy - d / 2, d, d), sc = 1 - 0.06f * pk; gfx_scale_push(sc, sc, cx, ccy);
+      if (on) gfx_ring_out(cx - d / 2, ccy - d / 2, d, d, d / 2, 5, col_alpha(ACC, a));
+      face_draw(face_starters[g], W.pal, cx, ccy, d, NULL, a * (used && !on ? 0.35f : 1)); gfx_scale_pop();
+      hit_act(cx - cw / 2, ccy - d / 2 - gap / 2, cw, d + gap, ed_face, g, 0); }
+    y += rows * (d + gap) + 24; }
   /* Lock, and Delete (held) */
   if (!W.isNew) { float rw = SB_W - 2 * PAD, pk = press_k(PAD, y, rw, 96); int lk = profiles_locked(W.edId);
     gfx_rrect(PAD, y, rw, 96, 28, WHITE_A((int)((12 + 14 * pk) * a))); icon_draw(lk ? "pf_lock" : "pf_unlock", PAD + 26, y + 26, 44, WHITE_A((int)(215 * a)));

@@ -37,7 +37,8 @@
 enum { M_PICK, M_LOCK, M_EDIT };
 enum { LP_CHOOSE, LP_EDIT, LP_SET, LP_ACT };               /* what a right code opens (LP_ACT: an action asked for elsewhere, whos_lock_then) */
 static void (*lockThen)(void); /* (LP_ACT: what the right code does, the page closed) */
-enum { ER_NAME = -1, ER_FACE, ER_COL, ER_LOCK, ER_DEL, ER_N };  /* the editor's rows; ER_NAME: the name under the big face */
+enum { ER_NAME = -1, ER_FACE, ER_LOCK, ER_DEL, ER_N };
+#define ER_COL (-9) /* (Luma: no colour row: an avatar has its own colours) */  /* the editor's rows; ER_NAME: the name under the big face */
 typedef struct { float s, v; } Spring;
 static void spring_step(Spring *p, float to, float dt) { const float k = 210, c = 19; if (dt > 0.05f) dt = 0.05f; p->v += (k * (to - p->s) - c * p->v) * dt; p->s += p->v * dt; }
 static struct {
@@ -79,7 +80,7 @@ static float fa(Tween *t, int on) { tween_to(t, on ? 1.0f : 0.0f, on ? 0.16f : 0
 /* ---- opening, closing ---- */
 static void start_text(int on) { if (plat_text_input()) { if (on) SDL_StartTextInput(); else SDL_StopTextInput(); } else if (on) osk_open(&W.osk); else osk_close(&W.osk); W.typing = on; }
 static void open_page(int mode) {
-  if (!W.open) { memset(&W.grow, 0, sizeof W.grow); W.openAt = app_now(); tween_set(&W.in, 0); orbs_place(&W.co, 0, 1.8f); uint32_t g = face_glow(0, profiles_at(0)->pal); W.glow[0] = (g >> 16) & 255; W.glow[1] = (g >> 8) & 255; W.glow[2] = g & 255; }
+  if (!W.open) { memset(&W.grow, 0, sizeof W.grow); W.openAt = app_now(); tween_set(&W.in, 0); orbs_place(&W.co, 0, 1.8f); uint32_t g = face_glow(profiles_at(0)->seed, profiles_at(0)->pal); W.glow[0] = (g >> 16) & 255; W.glow[1] = (g >> 8) & 255; W.glow[2] = g & 255; }
   W.open = 1; W.closing = 0; W.choosing = 0; W.mode = W.prev = mode; W.modeAt = 0; W.holding = 0; tween_to(&W.in, 1, 0.45f, EASE_OUT); tween_set(&W.modeK, 0); tween_to(&W.modeK, 1, 0.4f, EASE_OUT);
   for (int i = 0; i <= PROF_MAX; i++) W.blinkAt[i] = app_now() + 1.5 + i * 0.7;
   app_overlay = &page; }
@@ -193,7 +194,7 @@ static int key(int k) {
         else { start_text(0); if (W.isNew) edit_back(); } } /* (empty: Back leaves the name) */
       return 1; }
     if (W.sub) { /* the grid of faces (4 x 4) or of colours (4 x 3) */
-      int n = W.row == ER_FACE ? FACE_KINDS : FACE_PALETTES, cols = 4, g = W.gsel;
+      int n = W.row == ER_FACE ? FACE_KINDS : FACE_PALETTES, cols = W.row == ER_FACE ? 6 : 4, g = W.gsel;
       if (k == K_BACK) { W.sub = 0; tween_to(&W.subK, 0, 0.3f, EASE_OUT); return 1; }
       if (k == K_LEFT && g % cols) g--; else if (k == K_RIGHT && g % cols < cols - 1 && g + 1 < n) g++; else if (k == K_UP && g >= cols) g -= cols; else if (k == K_DOWN && g + cols < n) g += cols;
       else if (k == K_OK) {
@@ -233,7 +234,7 @@ static void tick(float dt) {
     if (now >= W.blinkAt[i]) { W.blink[i] = 1; W.blinkAt[i] = now + 2.4 + (double)((unsigned)(now * 977 + i * 131) % 2600) / 1000; } W.blink[i] = fmaxf(0, W.blink[i] - dt / 0.16f);
     float want = i == W.sel ? 0 : (tile_x(W.sel) > tile_x(i) ? 0.9f : -0.9f); W.look[i] += (want - W.look[i]) * fminf(1, dt * 7); }
   { const Profile *p = W.mode == M_PICK && !is_add(W.sel) ? profiles_at(W.sel) : profiles_get(W.mode == M_LOCK ? W.lockId : W.edId);
-    glow_target(face_glow(0, W.mode == M_EDIT ? (W.sub && W.row == ER_COL ? W.gsel : W.pal) : p ? p->pal : 0), dt); } /* (choosing a colour: the page's glow follows the one the highlight is on) */
+    glow_target(face_glow(W.mode == M_EDIT ? (W.sub && W.row == ER_FACE ? face_starters[W.gsel] : W.seed) : p ? p->seed : 0, 0), dt); } /* (choosing a colour: the page's glow follows the one the highlight is on) */
   if (W.holding) { float k = app_hold_k(W.okAt);
     if (W.mode != M_PICK) W.holding = 0;
     else if (!app_ok_down()) { W.holding = 0; if (k < 0.35f) pick_ok(W.sel); }
@@ -301,7 +302,7 @@ static void draw_lock(void) {
     else { char d[4]; snprintf(d, sizeof d, "%d", i == 10 ? 0 : i + 1); text_draw(d, x + bw / 2, y + bh / 2 - text_line_height(36) / 2.0f, 36, 600, WHITE_A(f ? 255 : 210), 0, 0, ALIGN_CENTER); }
     gfx_scale_pop(); gfx_opacity_pop(); hit_add(x, y, bw, bh, hit_pad, hit_pad_act, i, 0); }
   gfx_opacity_pop(); }
-static const char *ROWN[ER_N] = { "Face", "Colour", "Lock", "Delete" };
+static const char *ROWN[ER_N] = { "Face", "Lock", "Delete" };
 /* a row's words: "Name" is a person's here (several languages say a title's name otherwise: its own key) */
 static const char *row_t(int r) { if (r != ER_NAME) return T(ROWN[r]); /* (the name's own words, for the fit check) */ const char *t = T("Name (of a person)"); return strcmp(t, "Name (of a person)") ? t : "Name"; }
 static void hit_row(int i, int b) { (void)b; if (W.mode == M_EDIT && !W.sub && !W.typing && i < edit_rows()) W.row = i; }
@@ -339,13 +340,17 @@ static void draw_edit(int outgoing) {
         icon_draw("pf_delete", rtl ? vx : vx - 34, y + rh / 2 - 17, 34, red); if (W.delHold) { float hp = del_k(); if (hp > 0) hold_trace_draw(x, y, rw, rh, rh / 2, ease_apply(EASE_IN_OUT, hp)); } }
       gfx_scale_pop(); hit_add(x, y, rw, rh, hit_row, NULL, i, 0); gfx_opacity_pop(); }
     gfx_opacity_pop(); }
-  if (sk > 0.01f) { gfx_opacity_push(sk); int faces = W.row == ER_FACE, cnt = faces ? FACE_KINDS : FACE_PALETTES, rows = (cnt + 3) / 4; const float c = faces ? 112 : 84, g = faces ? 22 : 24; /* (twenty colours: five rows of four, as tall as the faces) */
-    float gw = 4 * c + 3 * g, gh = rows * c + (rows - 1) * g, gx = rx + rw / 2 - gw / 2, gy = ty - gh / 2 + 16 * (1 - sk); /* (centred on the face's line) */
-    for (int i = 0; i < cnt; i++) { int col = i % 4, r = i / 4; float x = gx + (rtl ? 3 - col : col) * (c + g) + c / 2, y = gy + r * (c + g) + c / 2; int f = i == W.gsel; if (f) { x += nudge_x(&W.nudge); y += nudge_y(&W.nudge); }
+  if (sk > 0.01f) { gfx_opacity_push(sk); int faces = W.row == ER_FACE, cn = faces ? 6 : 4, cnt = faces ? FACE_KINDS : FACE_PALETTES, rows = (cnt + cn - 1) / cn, vis = faces ? 5 : rows; const float c = faces ? 112 : 84, g = faces ? 22 : 24;
+    /* (Luma: 148 avatars, six across, five rows seen at once: the window follows the highlight) */
+    float gw = cn * c + (cn - 1) * g, gh = vis * c + (vis - 1) * g, gx = rx + rw / 2 - gw / 2, gy = ty - gh / 2 + 16 * (1 - sk);
+    static Tween gs; { int sr = W.gsel / cn - vis / 2; if (sr > rows - vis) sr = rows - vis; if (sr < 0) sr = 0; float want = sr * (c + g); if (fabsf(gs.to - want) > 0.5f) tween_to(&gs, want, 0.25f, EASE_OUT); tween_tick(&gs, 1.0f / 60); }
+    if (faces) gfx_clip_push(gx - 30, gy - 30, gw + 60, gh + 60);
+    for (int i = 0; i < cnt; i++) { int col = i % cn, r = i / cn; float x = gx + (rtl ? cn - 1 - col : col) * (c + g) + c / 2, y = gy + r * (c + g) + c / 2 - (faces ? gs.v : 0); if (faces && (y < gy - c || y > gy + gh + c)) continue; int f = i == W.gsel; if (f) { x += nudge_x(&W.nudge); y += nudge_y(&W.nudge); }
       float ck = fa(&W.fC[i], f && W.sub), cd = c * (1 + 0.1f * ck); /* (the cell it is on grows and rings, in place) */
       if (ck > 0.01f) gfx_ring_out(x - cd / 2 - 7, y - cd / 2 - 7, cd + 14, cd + 14, cd / 2 + 7, 3, col_alpha(TH, ck));
-      if (faces) face_draw(face_starters[i], W.pal, x, y, cd, NULL, 1); else { uint32_t gc; face_colors(i, &gc, NULL); gfx_circle(x, y, cd / 2, gc); }
+      if (faces) { int used = 0; for (int q = 0; q < profiles_count(); q++) { const Profile *pp = profiles_at(q); if (strcmp(pp->id, W.edId) && face_kind(pp->seed) == i) used = 1; } face_draw(face_starters[i], W.pal, x, y, cd, NULL, used && !f ? 0.35f : 1); } /* (another person's: dimmed) */ else { uint32_t gc; face_colors(i, &gc, NULL); gfx_circle(x, y, cd / 2, gc); }
       hit_add(x - c / 2, y - c / 2, c, c, hit_cell, NULL, i, 0); }
+    if (faces) gfx_clip_pop();
     gfx_opacity_pop(); }
   if (W.osk.a.v > 0.001f) { float kw = 10 * 76 + 9 * 8; osk_draw(&W.osk, SB_W / 2 - kw / 2, SB_H - osk_height() - 50 + (1 - W.osk.a.v) * 40, kw); } }
 static void draw_(void);

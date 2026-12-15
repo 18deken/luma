@@ -219,6 +219,7 @@ int text_init(const char *assetDir, float surfaceScale) {
   if (FT_Init_FreeType(&ft)) return 0;
   sscale = surfaceScale;
   snprintf(assetBase, sizeof assetBase, "%s", assetDir);
+  { extern void face_set_assets(const char *); face_set_assets(assetDir); } /* (Luma: the avatars live there too) */
   { snprintf(p, sizeof p, "%s/flags", assetDir); DIR *fd = opendir(p); struct dirent *fe; int nf = 0; /* #114: which flags this build carries (none: the tags, as before) */
     if (fd) { while ((fe = readdir(fd))) { const char *nm = fe->d_name; if (nm[0] >= 'A' && nm[0] <= 'Z' && nm[1] >= 'A' && nm[1] <= 'Z' && !strcmp(nm + 2, ".png")) { flagHas[nm[0] - 'A'][nm[1] - 'A'] = 1; nf++; } } closedir(fd); }
     fprintf(stderr, "[text] %d flag pictures\n", nf); }

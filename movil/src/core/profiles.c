@@ -2,6 +2,7 @@
    profile exists: { "acct", "ctr", "active", "ask", "list":[records] }. Each extra profile's own keys live in
    profile-<pacct>-<id>.json beside it, read only while it is in use. */
 #include "core/profiles.h"
+#include "ui/face.h"
 #include "core/store.h"
 #include "platform/plat.h"
 #include "sha256.h"
@@ -178,6 +179,11 @@ void profiles_account_enter(const char *a) {
   reread();
   /* every account has its profiles: one made for it the first time (an existing user: their main, named from the account) */
   if (!pl() && pacct[0]) { list_begin(); fprintf(stderr, "[profiles] the account's first profile made\n"); }
+  /* Luma: the drawn faces gave way to avatars: a profile still on an older face gets an avatar of its own, once (none two alike) */
+  { int moved = 0; for (int i = 0; i < npr; i++) { if (pr[i].del || face_is_avatar(pr[i].seed)) continue; int k0 = face_kind(pr[i].seed), k = k0;
+      for (int tries = 0; tries < FACE_KINDS; tries++, k = (k + 1) % FACE_KINDS) { int used = 0; for (int j = 0; j < npr; j++) if (j != i && !pr[j].del && face_is_avatar(pr[j].seed) && face_kind(pr[j].seed) == k) used = 1; if (!used) break; }
+      pr[i].seed = FACE_AV(k); stamp(&pr[i]); moved++; }
+    if (moved) { save(); fprintf(stderr, "[profiles] %d profile(s) given an avatar\n", moved); } }
   /* the person last in use, back (read now: a cold start, the splash covers it) */
   const char *act = profiles_active();
   /* a locked person never comes back by itself: the start is main's, and their code is asked when they are chosen (else
